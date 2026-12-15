@@ -1,0 +1,27 @@
+# Session 1: Skeleton - Tasks
+
+- [x] 1. Project setup
+  - [x] 1.1 Create `package.json`, `tsconfig.json`, `index.html`, `.gitignore`; install `three`, `vite`, `typescript`, `@types/three`
+  - _Requirements: R3.4_
+- [x] 2. Game logic (`src/game`)
+  - [x] 2.1 `config.ts` with grid size, base HP, enemy speed, path waypoints
+  - [x] 2.2 `path.ts` with waypoint expansion, validation, `positionAt`
+  - [x] 2.3 `grid.ts` with tile types, start and base tiles
+  - [x] 2.4 `game.ts` with `spawnEnemy`, `update`, `reset`, base damage
+  - _Requirements: R1, R2, R4.1-R4.3, R5, R6.1_
+- [x] 3. Rendering (`src/render`)
+  - [x] 3.1 Renderer, scene, shadows, lights
+  - [x] 3.2 Isometric orthographic camera with fit-on-resize
+  - [x] 3.3 Tiles, path, start marker, base building
+  - [x] 3.4 Enemy meshes synced to game state
+  - _Requirements: R1.3-R1.4, R2.3, R3, R4.4, R6.2_
+- [x] 4. UI and wiring
+  - [x] 4.1 `ui/hud.ts` with HP, enemy count, Spawn and Reset, Space key
+  - [x] 4.2 `main.ts` frame loop with clamped `dt`
+  - _Requirements: R4.1, R5.4-R5.6_
+- [x] 5. Verify
+  - [x] 5.1 `npm run build` passes
+  - [x] 5.2 Headless step of `Game` shows HP 10 to 9
+  - [x] 5.3 Browser run shows HUD 10 to 9 and a screenshot looks right
+  - [x] 5.4 `grep -rE "three|document|window" src/game` has no matches
+  - _Requirements: R6.1, Acceptance test_

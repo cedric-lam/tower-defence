@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Isometric Tower Defence</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2530; font-family: system-ui, sans-serif; }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; }
+      #hud {
+        position: fixed; top: 12px; left: 12px; padding: 10px 14px;
+        background: rgba(10, 16, 24, 0.75); color: #eef3f8; border-radius: 8px;
+        font-size: 15px; line-height: 1.6; user-select: none;
+      }
+      #hud button {
+        margin: 6px 6px 0 0; padding: 6px 12px; border: 0; border-radius: 5px;
+        background: #3d7be0; color: #fff; font-size: 14px; cursor: pointer;
+      }
+      #hud button.secondary { background: #55606c; }
+      #hud button:hover { filter: brightness(1.15); }
+      #hud .destroyed { color: #ff7b7b; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

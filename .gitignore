@@ -1,0 +1,8 @@
+node_modules
+dist
+*.log
+.DS_Store
+
+# Kiro local state (not part of the project)
+.kiro/artifacts
+.kiro/settings

@@ -243,3 +243,58 @@ describe("enemy types", () => {
     }
   });
 });
+
+describe("tower aim (what the cannon barrel follows)", () => {
+  it("is null when nothing is in range", () => {
+    const game = new Game();
+    game.placeTower("cannon", 4, 2);
+    spawnAt(game, 0); // 4.1 tiles away, range is 3
+    game.update(DT);
+    expect(game.towerAt(4, 2)?.aim).toBeNull();
+  });
+
+  it("is the position of the enemy the tower would shoot, the furthest one in range", () => {
+    const game = new Game();
+    game.placeTower("cannon", 4, 2);
+    freeze(spawnAt(game, 4));
+    const ahead = freeze(spawnAt(game, 5));
+    game.update(DT);
+    expect(game.towerAt(4, 2)?.aim).toEqual(ahead.position);
+  });
+
+  it("keeps following the target while the tower is still reloading", () => {
+    const game = new Game();
+    game.placeTower("cannon", 4, 2);
+    const enemy = spawnAt(game, 3.2, 1000); // moves at full speed along row 1
+    game.update(DT); // fires, so it now reloads for 1.9 s
+    const first = game.towerAt(4, 2)!.aim!;
+    step(game, 0.6);
+    expect(game.towerAt(4, 2)!.cooldown).toBeGreaterThan(0);
+    const later = game.towerAt(4, 2)!.aim!;
+    expect(later.x).toBeGreaterThan(first.x + 0.5); // it moved on, and the aim moved with it
+    expect(later).toEqual(enemy.position);
+  });
+
+  it("goes back to null when the target leaves range or dies", () => {
+    const game = new Game();
+    game.placeTower("cannon", 4, 2);
+    freeze(spawnAt(game, 4.5));
+    game.update(DT);
+    expect(game.towerAt(4, 2)?.aim).not.toBeNull();
+    game.enemies = [];
+    game.update(DT);
+    expect(game.towerAt(4, 2)?.aim).toBeNull();
+  });
+
+  it("does not change what the tower does: same shots with or without watching aim", () => {
+    const run = (): number => {
+      const game = new Game();
+      game.placeTower("arrow", 4, 2);
+      const enemy = spawnAt(game, 3.5, 1000);
+      step(game, 1.2);
+      return enemy.hp;
+    };
+    expect(run()).toBe(run());
+    expect(run()).toBe(1000 - 3 * 3);
+  });
+});

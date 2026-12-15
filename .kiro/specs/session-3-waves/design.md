@@ -134,9 +134,10 @@ My first version had a 4,800 HP boss. In testing the defence never killed it: th
 
 ## UI
 
-- **Left panel:** money, base HP, wave, enemies, kills, damage dealt by type, hovered tile, tower buttons, the selected tower panel, and a message line.
-- **Selected tower panel:** type and level, current stats, next-level stats, **Upgrade $x** (or "Max level"), and **Sell +$y**. Clicking a placed tower while no build type is selected opens it. Esc or clicking empty ground closes it.
-- **Top-right controls:** Start wave, Pause/Resume, x1, x2, Spawn enemy, Reset.
+- **Left panel:** money, base HP, wave, enemies, kills, damage dealt by type, tower buttons, the selected tower panel, and a message line.
+- **Floating tile label:** hangs above the tile under the pointer and shows its coordinates and what it is (`grass`, `path`, `start`, `base`, or the tower name and level). It never takes clicks.
+- **Selected tower panel:** type and level, current stats, next-level stats, **Upgrade $x** (or "Max level"), and **Sell +$y**. Clicking a placed tower while no build type is selected opens it. It closes after a successful upgrade or sale, on Esc, and when you click empty grass, a path tile, or the dark background. A refused upgrade leaves it open so you can still sell.
+- **Top-right controls:** Start wave, Pause/Resume, x1, x2, **Undo** (with a line saying what it would undo), **Ranges: on/off**, Spawn enemy, Reset.
 - **End banner:** VICTORY or DEFEAT with **Play again**.
 
 Upgrade is a button in a panel and not a direct click on the tower, so a stray click cannot spend money.
@@ -162,12 +163,12 @@ Enemies per wave: 5, 7, 14, 15, 36, 21, 51, 28, 64, 67. Expected result: base HP
 
 If you leak an enemy, its bounty is lost, every later budget is lower by that amount, and the final money is lower than $746. The game stays winnable with a few leaks.
 
-Coordinates are `(col, row)`. `(0, 0)` is the top corner of the diamond. Columns increase toward the bottom-right, rows toward the bottom-left. The HUD's `Tile` line shows the tile under the pointer, so hover and read it before you click. A tall tower hides the tile behind it from the camera, and a click there selects the tower in front. Aim at the lower part of a tile if the label shows a neighbour.
+Coordinates are `(col, row)`. `(0, 0)` is the top corner of the diamond. Columns increase toward the bottom-right, rows toward the bottom-left. The floating label above the pointer shows the tile's coordinates, so hover and read it before you click. A tall tower hides the tile behind it from the camera, and a click there selects the tower in front. Aim at the lower part of a tile if the label shows a neighbour.
 
 ## Acceptance steps
 
 1. Start. HUD: `Money: $200`, `Base HP: 10 / 10`, `Wave 0 / 10 · ready`. Banner hidden. Button says `Start wave 1`.
-2. **Upgrade and sell arithmetic.** Click **Arrow $50**, then tile `(4, 2)`. Money $150. Click that tower. Panel: `Arrow tower · level 1 / 3`, `Upgrade $40`, `Sell +$35`. Press Upgrade: $110, level 2, button `Upgrade $70`, `Sell +$63`. Press Upgrade: $40, level 3, `Max level`, `Sell +$112`. Press Upgrade again: refused, money stays $40. Press **Sell**: money $152. Press **Reset** to start clean.
+2. **Upgrade and sell arithmetic.** Click **Arrow $50**, then tile `(4, 2)`. Money $150. Click that tower. Panel: `Arrow tower · level 1 / 3`, `Upgrade $40`, `Sell +$35`. Press Upgrade: $110, level 2, and the panel and range ring close. Click the tower again: `Upgrade $70`, `Sell +$63`. Press Upgrade: $40, level 3, panel closes. Click it again: `Max level`, `Sell +$112`. Press Upgrade: refused (maximum level), money stays $40, panel stays open. Press **Sell**: money $152, panel closes. Press **Reset** to start clean.
 3. **Waves 1 to 10 with the plan above.** Before each wave, make the purchases in the table, check your money against the "Money at start" column, then press **Start wave n**. Use **x2** to halve the waiting. Each wave ends with `+$50 bonus` in the message line.
 4. **Cannon earns its place.** Watch the `Damage dealt` line. By wave 4 the cannon's number is larger than the arrow's. By wave 7 it is more than twice as large. Select a cannon and watch its splash hit whole clumps.
 5. **Pause and speed.** Press Pause during a wave: everything freezes, label says `paused`, you can still upgrade. Press Resume. Try x1 and x2.
@@ -175,10 +176,42 @@ Coordinates are `(col, row)`. `(0, 0)` is the top corner of the diamond. Columns
 7. **Lose.** Press Play again if needed, then press **Start wave 1** twice without building. The base falls in wave 2: banner says `DEFEAT`. Play again works.
 8. **Balance.** Play arrow + ice only (for instance arrows and ice on the same tiles, with upgrades, never a cannon). You should fall between wave 4 and 7. Play cannon only and you should fall at wave 5, the 25 fast enemies.
 
+
+## UX improvements (added after the first playtest)
+
+### 1. Floating tile label
+`src/ui/tile-label.ts` is a small DOM element with `pointer-events: none`. Each frame `BoardInput` finds the tile under the pointer and asks the renderer for its screen position (`tileScreenPosition(col, row, lift)`). Tiles with a tower use a bigger lift so the label clears the tower. The label stays inside the window. The old corner `Tile` line is gone.
+
+### 2. Selection clears
+A successful upgrade or sale clears the selected tower, which hides the panel and the gold range ring. Esc clears it, and so does a click on empty grass, a path tile, or anywhere off the map. A refused upgrade (no money, max level) keeps the selection.
+
+### 3. Undo
+Rules live in `Game` (`undo()`, `canUndo`, `nextUndo`), so they are tested without a browser.
+
+- It reverses build, upgrade and sell, newest first. Money and towers are restored exactly: a build pays back its full cost (not the 70% sell price), an upgrade pays back its price, and a sale takes its refund back and puts the same tower back in the same place, at the same level, with the same reload timer.
+- **It only works while the map is quiet and before the next wave starts.** The history is cleared when a wave starts and when **Spawn enemy** is pressed. Anything done while a wave runs, or while an enemy is on the map, is never recorded. Together these close the exploits: build, let the tower earn bounty, then undo for a full refund; or sell and rebuy mid-wave.
+- It also works while paused, like building does. It is refused after a win or a loss. Reset clears it.
+- The HUD shows what it would undo (`Undo: upgrade Arrow (4,2) to L2`), or why it is locked.
+
+### 4. Cannon barrels track their target
+`Game` keeps `tower.aim` (where the enemy the tower would shoot is standing) up to date every step, even while the tower reloads. The renderer turns the barrel's pivot toward it by the shortest way at 8 radians per second, and holds its last direction when nothing is in range. This is view-only: it does not change what the tower does.
+
+### 5. Show all ranges
+A **Ranges: on/off** button draws every tower's range at once (`src/render/range-overlay.ts`): a ring and a faint disc in the tower's colour (arrow green-yellow, ice cyan, cannon orange). Discs add up where ranges overlap, so a path stretch no tower covers is easy to see. It follows upgrades and sales. It does not mark uncovered path tiles for you.
+
+## How to verify the five improvements
+
+1. **Label.** Move the pointer over a grass tile, a path tile, the start tile `(0, 1)`, the base `(9, 6)`, and a tower. Each time a label floats above that tile, for example `(4, 2)  Arrow tower · level 1`. Move off the map and it disappears. It does not block clicking the tile under it. The old `Tile` line in the left panel is gone.
+2. **Selection.** Build an arrow, click it (panel and gold ring appear), press Upgrade: both disappear at once. Click it again and press Sell: both disappear. Select a tower, then press Esc, or click empty grass, a path tile, or the dark background: both disappear each time. Select a tower with too little money and press Upgrade: the message says you need more money and the panel stays.
+3. **Undo.** Build an arrow ($150 left), upgrade it ($110), then sell it ($145). Press Undo three times: $110, then $150, then $200, with a message each time and the button greyed once nothing is left. Now start wave 1: Undo greys out and says it is locked. Build a tower during the wave: still locked, even after the wave ends. After the wave ends, build a tower and Undo: only that tower goes, and what you bought before the wave stays. Pressing **Spawn enemy** also locks in earlier purchases.
+4. **Barrel.** Build a cannon at `(4, 2)` and press **Spawn enemy** (Space) a few times, or start a wave. The barrel swings smoothly to follow the enemy as it walks past, left to right, and stays pointing at the last target when nothing is in range.
+5. **Ranges.** Build an arrow, an ice and a cannon, then press **Ranges: off**. It reads `Ranges: on`, and a green-yellow, a cyan and an orange ring appear with faint filled discs. Upgrade a tower and its ring grows a little. Sell one and its ring goes. Press the button again to turn it off.
+
 ## Decisions to review
 
 - **Cannon shells are ballistic now.** This is a mechanic change beyond number tuning. It is needed for "fast enemies punish cannons". Reverting it makes cannon-only win almost every game.
 - **The boss costs 1 HP if it reaches the base**, like every enemy. If you want it to hurt more, give enemies a per-type base damage. It is a small change, but it alters a Session 1 rule, so I did not do it.
-- **Upgrades go through a panel button.** Clicking a tower selects it. It does not upgrade it directly.
+- **Upgrades go through a panel button.** Clicking a tower selects it. It does not upgrade it directly. A successful upgrade now closes the panel, so reaching level 3 takes two clicks on the tower. Undo makes a wrong upgrade safe to try.
+- **Undo is a stack and is locked by waves and test enemies.** See "UX improvements".
 - **Reset keeps the chosen speed.** It clears pause.
 - **No splash or hit effect on screen.** Effects remain out of scope.

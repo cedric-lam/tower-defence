@@ -71,7 +71,7 @@ Balance is checked by headless simulation in `tests/game/balance.test.ts`, using
 
 ### R8. HUD and info
 
-1. THE HUD SHALL show money, base HP, wave, enemies, kills, the hovered tile, and damage dealt so far by each tower type.
+1. THE HUD SHALL show money, base HP, wave, enemies, kills, and damage dealt so far by each tower type.
 2. THE HUD SHALL show messages for wave clear, refusals, upgrade, sell, win and lose.
 
 ### R9. Separation and tests
@@ -79,6 +79,15 @@ Balance is checked by headless simulation in `tests/game/balance.test.ts`, using
 1. Files in `src/game/` SHALL NOT import Three.js or use browser globals, and SHALL NOT use randomness or clocks.
 2. The renderer and HUD SHALL NOT change game state except through `Game` public methods.
 3. Vitest tests SHALL cover wave composition, upgrade and sell arithmetic, win and lose, pause and speed, and the balance checks in R7.
+
+### R10. UX improvements (after the first playtest)
+
+1. A label floating above the hovered tile SHALL show its coordinates and type (grass, path, start, base, or the tower name and level).
+2. After a successful upgrade or sale THE selected tower SHALL be deselected. Esc, or a click on empty ground, SHALL clear the selection. A refused upgrade SHALL keep it.
+3. An **Undo** button SHALL reverse the latest build, upgrade or sale, newest first, restoring money and towers exactly. It SHALL pay back what the action cost (not the sell price). It SHALL only work while no wave is running and no enemy is on the map, and only for actions made since the last wave ended. Starting a wave, or spawning a test enemy, SHALL clear the undo history. Actions made during a wave SHALL NOT be undoable.
+4. Cannon barrels SHALL turn to follow the enemy the tower would shoot, and hold their last direction when nothing is in range.
+5. A **Ranges** toggle SHALL draw every tower's range at once, following upgrades and sales.
+6. Undo rules SHALL live in `src/game` and be covered by tests, including the exploit cases.
 
 ## Out of scope
 

@@ -21,6 +21,7 @@ A semi-3D isometric tower defence game that runs in the browser. It is built in 
 | Towers | Arrow $50, Ice $75, Cannon $100. Three levels each, with two upgrades. Stats and prices live in `src/game/towers.ts`. |
 | Placement | A tower goes on an empty grass tile only. Never on the path, the start tile, the base tile, or another tower. A refused placement spends nothing and the HUD says why. |
 | Selling | 70% of everything spent on the tower (build plus upgrades), rounded down to whole dollars. |
+| Undo | Reverses the latest build, upgrade or sale, newest first, with exact money. It only works while no wave runs and no enemy is on the map, and only for actions since the last wave ended. Starting a wave or spawning a test enemy clears it. This stops refund exploits. |
 | Enemies | Infantry, fast, heavy, and one boss on wave 10. Stats live in `src/game/enemies.ts`. |
 | Bounty | Paid per enemy type when tower damage kills it. An enemy that reaches the base pays nothing and costs 1 HP, whatever its type. |
 | Waves | 10 waves defined in `src/game/waves.ts`. Enemies spawn in tight groups. The player presses Start wave. A wave that ends with the base standing pays $50. |

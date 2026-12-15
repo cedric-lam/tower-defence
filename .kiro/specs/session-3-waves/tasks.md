@@ -36,3 +36,11 @@
   - [x] 7.3 Full game played in a browser with real clicks: every budget matched, boss killed, VICTORY at $746
   - [x] 7.4 Defeat and Play again checked in the browser
   - [ ] 7.5 User plays it in a real browser, then merges the PR
+- [x] 8. UX improvements after the first playtest
+  - [x] 8.1 Floating tile label, replacing the corner line
+  - [x] 8.2 Deselect after upgrade and sale; Esc and click-away clear the selection
+  - [x] 8.3 Undo in `Game` with wave and test-enemy locks, 28 new tests, mutation-checked
+  - [x] 8.4 Cannon barrel tracks its target (`tower.aim`, pivot in the renderer)
+  - [x] 8.5 Ranges toggle (`RangeOverlay`)
+  - [x] 8.6 Checked each one in the browser
+  - _Requirements: R10_

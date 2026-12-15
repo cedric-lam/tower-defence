@@ -16,9 +16,11 @@ src/
     config.ts      Colours, sizes, camera and light settings
     iso-renderer.ts  Scene, camera, lights, tiles, towers, enemies, projectiles, tile picking
     tile-marker.ts   Highlighted tile with a range ring (hover and selection)
+    range-overlay.ts Every tower's range at once (the Ranges toggle)
   ui/
-    hud.ts         DOM overlay: money, HP, wave, damage dealt, tower buttons and panel, controls, end banner
+    hud.ts         DOM overlay: money, HP, wave, damage dealt, tower buttons and panel, controls (including Undo and Ranges), end banner
     board-input.ts Pointer input on the map: hover preview, click to place, click a tower to select it
+    tile-label.ts  Floating label above the hovered tile
 tests/
   game/            Vitest tests for src/game. `sim.ts` plays whole games for the balance tests.
 .kiro/
@@ -29,7 +31,7 @@ tests/
 ## Hard rules
 
 1. **Logic and rendering stay separate.** Files in `src/game/` must not import `three`, touch `document` or `window`, or call `requestAnimationFrame`. Check with: `grep -rE "three|document|window" src/game` (expect no matches).
-2. **One-way data flow.** `main.ts` calls `game.update(dt)`, then passes the game state to the renderer and HUD. Renderer and HUD only read state. User input changes the game only through public `Game` methods (`startWave()`, `spawnEnemy()`, `placeTower()`, `upgradeTower()`, `sellTower()`, `setPaused()`, `setSpeed()`, `reset()`).
+2. **One-way data flow.** `main.ts` calls `game.update(dt)`, then passes the game state to the renderer and HUD. Renderer and HUD only read state. User input changes the game only through public `Game` methods (`startWave()`, `spawnEnemy()`, `placeTower()`, `upgradeTower()`, `sellTower()`, `undo()`, `setPaused()`, `setSpeed()`, `reset()`).
 3. **Logic coordinates are grid units.** Convert grid to world coordinates in exactly one place, in the renderer. Picking converts back in the same place.
 4. **The game is driven by `dt` only.** Logic never reads the clock and never uses `Math.random`, so a script can step it deterministically.
 5. **Keep the path in one place.** Waypoints live in `src/game/config.ts`. Tiles, enemy movement and rendering all derive from them.

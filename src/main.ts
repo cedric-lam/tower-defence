@@ -25,6 +25,7 @@ function frame(now: number): void {
   last = now;
   game.update(dt);
   input.update();
+  renderer.setShowAllRanges(hud.showAllRanges);
   renderer.render(game);
   hud.update();
   requestAnimationFrame(frame);

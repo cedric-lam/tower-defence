@@ -4,6 +4,7 @@ import type {
   PlacementResult,
   SellResult,
   Tower,
+  UndoAction,
   UpgradeFailure,
   UpgradeResult,
 } from "../game/game";
@@ -56,7 +57,7 @@ export class Hud {
   private buildType: TowerTypeId | null = null;
   private selectedTowerId: number | null = null;
   private messageExpires = 0;
-  private hoverLabel = "";
+  private showRanges = false;
   private seenWavesCleared = 0;
   private seenWave = 0;
 
@@ -67,7 +68,6 @@ export class Hud {
   private readonly enemyText = div("hud-enemies");
   private readonly killsText = div("hud-kills");
   private readonly damageText = div("hud-damage");
-  private readonly tileText = div("hud-tile");
   private readonly messageText = div("hud-message", "msg");
   private readonly towerButtons = new Map<TowerTypeId, HTMLButtonElement>();
 
@@ -84,6 +84,9 @@ export class Hud {
   private readonly pauseButton = button("btn-pause", "Pause", "secondary");
   private readonly speed1Button = button("btn-speed-1", "x1", "secondary");
   private readonly speed2Button = button("btn-speed-2", "x2", "secondary");
+  private readonly undoButton = button("btn-undo", "Undo", "secondary");
+  private readonly undoHint = div("undo-hint");
+  private readonly rangesButton = button("btn-ranges", "Ranges: off", "secondary");
 
   // End banner
   private readonly banner = div("banner");
@@ -107,6 +110,11 @@ export class Hud {
   }
 
   // ---- Selection state shared with BoardInput ----
+
+  /** True while the player wants every tower's range drawn at once. */
+  get showAllRanges(): boolean {
+    return this.showRanges;
+  }
 
   /** The tower type the player is about to build, if any. */
   get selectedBuildType(): TowerTypeId | null {
@@ -136,11 +144,6 @@ export class Hud {
   clearSelection(): void {
     this.buildType = null;
     this.selectedTowerId = null;
-  }
-
-  /** Describe the tile under the pointer, e.g. "(4, 2): grass". Null when the pointer is off the map. */
-  setHoverLabel(label: string | null): void {
-    this.hoverLabel = label ?? "";
   }
 
   showMessage(text: string, kind: MessageKind): void {
@@ -199,7 +202,6 @@ export class Hud {
       this.enemyText,
       this.killsText,
       this.damageText,
-      this.tileText,
       towerRow,
       this.towerPanel,
       this.messageText,
@@ -227,6 +229,15 @@ export class Hud {
       this.speed2Button.blur();
     });
 
+    this.undoButton.addEventListener("click", () => {
+      this.reportUndo(this.game.undo());
+      this.undoButton.blur();
+    });
+    this.rangesButton.addEventListener("click", () => {
+      this.showRanges = !this.showRanges;
+      this.rangesButton.blur();
+    });
+
     const spawn = button("btn-spawn", "Spawn enemy (Space)", "secondary");
     spawn.addEventListener("click", () => {
       this.game.spawnEnemy();
@@ -242,9 +253,11 @@ export class Hud {
     top.append(this.startButton);
     const speed = div("", "controls-row");
     speed.append(this.pauseButton, this.speed1Button, this.speed2Button);
+    const tools = div("", "controls-row");
+    tools.append(this.undoButton, this.rangesButton);
     const test = div("", "controls-row");
     test.append(spawn, reset);
-    root.append(top, speed, test);
+    root.append(top, speed, tools, this.undoHint, test);
     return root;
   }
 
@@ -302,6 +315,7 @@ export class Hud {
     const name = TOWER_SPECS[tower.type].name;
     if (result.ok) {
       this.showMessage(`${name} tower upgraded to level ${result.tower.level} for $${result.cost}.`, "ok");
+      this.selectedTowerId = null; // Done with it: drop the panel and the range ring.
     } else {
       this.showMessage(this.upgradeFailureText(tower, result.reason), "error");
     }
@@ -314,6 +328,58 @@ export class Hud {
       this.selectedTowerId = null;
     } else {
       this.showMessage("The game is over. Press Play again to start a new game.", "error");
+    }
+  }
+
+  private undoFailureText(reason: "game_over" | "wave_active" | "nothing_to_undo"): string {
+    switch (reason) {
+      case "wave_active":
+        return "Can't undo while a wave is running.";
+      case "game_over":
+        return "The game is over. Press Play again to start a new game.";
+      case "nothing_to_undo":
+        return "Nothing to undo. Undo covers what you did since the last wave ended, until the next wave starts.";
+    }
+  }
+
+  private reportUndo(result: ReturnType<Game["undo"]>): void {
+    if (!result.ok) {
+      this.showMessage(this.undoFailureText(result.reason), "error");
+      return;
+    }
+    const action = result.action;
+    this.selectedTowerId = null;
+    switch (action.kind) {
+      case "build":
+        this.showMessage(
+          `Undid build: ${TOWER_SPECS[action.type].name} tower at (${action.col}, ${action.row}), +$${action.cost}.`,
+          "ok",
+        );
+        break;
+      case "upgrade":
+        this.showMessage(
+          `Undid upgrade: ${TOWER_SPECS[action.type].name} tower at (${action.col}, ${action.row}) is level ${action.toLevel - 1} again, +$${action.cost}.`,
+          "ok",
+        );
+        break;
+      case "sell":
+        this.showMessage(
+          `Undid sale: ${TOWER_SPECS[action.tower.type].name} tower at (${action.tower.col}, ${action.tower.row}) is back, -$${action.refund}.`,
+          "ok",
+        );
+        break;
+    }
+  }
+
+  /** What undo would do, for the line under the button. */
+  private describeUndo(action: UndoAction): string {
+    switch (action.kind) {
+      case "build":
+        return `build ${TOWER_SPECS[action.type].name} (${action.col},${action.row})`;
+      case "upgrade":
+        return `upgrade ${TOWER_SPECS[action.type].name} (${action.col},${action.row}) to L${action.toLevel}`;
+      case "sell":
+        return `sell ${TOWER_SPECS[action.tower.type].name} (${action.tower.col},${action.tower.row})`;
     }
   }
 
@@ -330,7 +396,6 @@ export class Hud {
       this.damageText,
       `Damage dealt: Arrow ${Math.round(game.damageDealt.arrow)} · Ice ${Math.round(game.damageDealt.ice)} · Cannon ${Math.round(game.damageDealt.cannon)}`,
     );
-    setText(this.tileText, `Tile ${this.hoverLabel || "-"}`);
 
     for (const [type, el] of this.towerButtons) {
       el.classList.toggle("selected", this.buildType === type);
@@ -394,6 +459,16 @@ export class Hud {
     this.pauseButton.classList.toggle("active", game.paused);
     this.speed1Button.classList.toggle("active", game.speed === 1);
     this.speed2Button.classList.toggle("active", game.speed === 2);
+
+    const next = game.nextUndo;
+    this.undoButton.disabled = !game.canUndo;
+    if (next) setText(this.undoHint, `Undo: ${this.describeUndo(next)}`);
+    else if (game.isOver) setText(this.undoHint, "");
+    else if (game.waveActive) setText(this.undoHint, "Undo is locked while a wave runs.");
+    else setText(this.undoHint, "Nothing to undo.");
+
+    setText(this.rangesButton, this.showRanges ? "Ranges: on" : "Ranges: off");
+    this.rangesButton.classList.toggle("active", this.showRanges);
   }
 
   private updateBanner(): void {

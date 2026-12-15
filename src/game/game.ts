@@ -47,6 +47,19 @@ export interface Tower {
   invested: number;
   /** Seconds until the tower may fire again. */
   cooldown: number;
+  /** Where the enemy it would shoot at is standing right now, or null when nothing is in range. For the view. */
+  aim: GridPoint | null;
+}
+
+/** A copy of a tower's own state, used to put a sold tower back exactly as it was. */
+export interface TowerSnapshot {
+  readonly id: number;
+  readonly type: TowerTypeId;
+  readonly col: number;
+  readonly row: number;
+  readonly level: number;
+  readonly invested: number;
+  readonly cooldown: number;
 }
 
 export interface Projectile {
@@ -86,6 +99,42 @@ export type SellResult =
   | { readonly ok: true; readonly refund: number }
   | { readonly ok: false; readonly reason: SellFailure };
 
+/** One thing the player did while no wave was running, kept so it can be taken back. */
+export type UndoAction =
+  | {
+      readonly kind: "build";
+      readonly towerId: number;
+      readonly type: TowerTypeId;
+      readonly col: number;
+      readonly row: number;
+      /** What the tower cost. Undoing pays exactly this back. */
+      readonly cost: number;
+    }
+  | {
+      readonly kind: "upgrade";
+      readonly towerId: number;
+      readonly type: TowerTypeId;
+      readonly col: number;
+      readonly row: number;
+      /** The level the upgrade reached. */
+      readonly toLevel: number;
+      readonly cost: number;
+    }
+  | {
+      readonly kind: "sell";
+      readonly tower: TowerSnapshot;
+      /** Where the tower stood in the tower list, so the order is restored too. */
+      readonly index: number;
+      /** What the sale paid. Undoing takes exactly this back. */
+      readonly refund: number;
+    };
+
+export type UndoFailure = "game_over" | "wave_active" | "nothing_to_undo";
+
+export type UndoResult =
+  | { readonly ok: true; readonly action: UndoAction }
+  | { readonly ok: false; readonly reason: UndoFailure };
+
 export type GameStatus = "playing" | "won" | "lost";
 
 export type GameSpeed = 1 | 2;
@@ -124,6 +173,8 @@ export class Game {
   damageDealt: Record<TowerTypeId, number> = { arrow: 0, ice: 0, cannon: 0 };
 
   private won = false;
+  /** Build, upgrade and sell actions since the last wave ended, newest last. Cleared when a wave starts. */
+  private history: UndoAction[] = [];
   private spawnQueue: SpawnEvent[] = [];
   private waveTime = 0;
   private nextEnemyId = 1;
@@ -154,6 +205,7 @@ export class Game {
     this.wave += 1;
     this.waveActive = true;
     this.waveTime = 0;
+    this.history = []; // Once a wave starts, what was bought before it is final.
     this.spawnQueue = spawnSchedule(WAVES[this.wave - 1]);
     return true;
   }
@@ -161,6 +213,7 @@ export class Game {
   /** Spawn one enemy at the start of the path. Used by the test button and by waves. */
   spawnEnemy(type: EnemyTypeId = "infantry"): void {
     if (this.isOver) return;
+    this.history = []; // A tower could earn bounty from this enemy, so earlier purchases are final.
     this.addEnemy(type, 0);
   }
 
@@ -213,10 +266,12 @@ export class Game {
       level: 1,
       invested: cost,
       cooldown: 0,
+      aim: null,
     };
     this.money -= cost;
     this.towers.push(tower);
     this.towerTiles.set(`${col},${row}`, tower);
+    this.record({ kind: "build", towerId: tower.id, type, col, row, cost });
     return { ok: true, tower };
   }
 
@@ -242,6 +297,15 @@ export class Game {
     this.money -= cost;
     tower.level += 1;
     tower.invested += cost;
+    this.record({
+      kind: "upgrade",
+      towerId: tower.id,
+      type: tower.type,
+      col,
+      row,
+      toLevel: tower.level,
+      cost,
+    });
     return { ok: true, tower, cost };
   }
 
@@ -252,10 +316,88 @@ export class Game {
     if (!tower) return { ok: false, reason: "no_tower" };
 
     const refund = sellValue(tower.invested);
+    const index = this.towers.indexOf(tower);
+    const snapshot: TowerSnapshot = {
+      id: tower.id,
+      type: tower.type,
+      col: tower.col,
+      row: tower.row,
+      level: tower.level,
+      invested: tower.invested,
+      cooldown: tower.cooldown,
+    };
     this.money += refund;
     this.towers = this.towers.filter((t) => t.id !== tower.id);
     this.towerTiles.delete(`${col},${row}`);
+    this.record({ kind: "sell", tower: snapshot, index, refund });
     return { ok: true, refund };
+  }
+
+  // ---- Undo ----
+
+  /**
+   * True when there is something to take back. Undo only covers what the player did while the map
+   * was quiet (no wave running, no enemies), and only until the next wave starts. Otherwise a
+   * player could build, let a tower earn bounty, then undo for a full refund.
+   */
+  get canUndo(): boolean {
+    return !this.isOver && this.isIdle && this.history.length > 0;
+  }
+
+  /** The action `undo()` would reverse next, or null. */
+  get nextUndo(): UndoAction | null {
+    return this.canUndo ? this.history[this.history.length - 1] : null;
+  }
+
+  /**
+   * Reverse the latest build, upgrade or sale, putting money and towers back exactly as they were.
+   * Actions are undone newest first, so each one finds the game as it left it.
+   */
+  undo(): UndoResult {
+    if (this.isOver) return { ok: false, reason: "game_over" };
+    if (this.waveActive) return { ok: false, reason: "wave_active" };
+    if (!this.canUndo) return { ok: false, reason: "nothing_to_undo" };
+
+    const action = this.history.pop() as UndoAction;
+    switch (action.kind) {
+      case "build": {
+        const tower = this.towers.find((t) => t.id === action.towerId);
+        if (tower) {
+          this.towers = this.towers.filter((t) => t.id !== tower.id);
+          this.towerTiles.delete(`${action.col},${action.row}`);
+        }
+        this.money += action.cost;
+        break;
+      }
+      case "upgrade": {
+        const tower = this.towers.find((t) => t.id === action.towerId);
+        if (tower) {
+          tower.level -= 1;
+          tower.invested -= action.cost;
+        }
+        this.money += action.cost;
+        break;
+      }
+      case "sell": {
+        const { tower: snapshot } = action;
+        const tower: Tower = { ...snapshot, aim: null };
+        this.towers.splice(Math.min(action.index, this.towers.length), 0, tower);
+        this.towerTiles.set(`${snapshot.col},${snapshot.row}`, tower);
+        this.money -= action.refund;
+        break;
+      }
+    }
+    return { ok: true, action };
+  }
+
+  /** No wave is running and nobody is on the map. */
+  private get isIdle(): boolean {
+    return !this.waveActive && this.enemies.length === 0;
+  }
+
+  /** Remember an action so it can be undone, but only while the map is quiet. */
+  private record(action: UndoAction): void {
+    if (this.isIdle) this.history.push(action);
   }
 
   // ---- Time ----
@@ -291,6 +433,7 @@ export class Game {
     this.paused = false;
     this.damageDealt = { arrow: 0, ice: 0, cannon: 0 };
     this.won = false;
+    this.history = [];
     this.spawnQueue = [];
     this.waveTime = 0;
   }
@@ -381,11 +524,11 @@ export class Game {
   private updateTowers(dt: number): void {
     for (const tower of this.towers) {
       tower.cooldown = Math.max(0, tower.cooldown - dt);
-      if (tower.cooldown > 0) continue;
 
       const stats = towerStats(tower.type, tower.level);
       const target = this.pickTarget(tower, stats);
-      if (!target) continue;
+      tower.aim = target ? { ...target.position } : null;
+      if (tower.cooldown > 0 || !target) continue;
 
       this.projectiles.push({
         id: this.nextProjectileId++,

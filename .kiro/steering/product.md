@@ -13,37 +13,43 @@ A semi-3D isometric tower defence game that runs in the browser. It is built in 
 | View | Three.js with an `OrthographicCamera` at an isometric angle (45 degree azimuth, about 35.264 degree elevation). The view only draws the 2D logic state. |
 | Visuals | Tiles, path, base, towers, enemies and projectiles are simple Three.js geometry with height and shadows. No external model, texture or font assets. |
 
-## Economy and combat rules (from Session 2)
+## Economy and combat rules (Sessions 2 and 3)
 
 | Item | Value |
 | --- | --- |
 | Starting money | $200 |
-| Towers | Arrow $50, Ice $75, Cannon $100. Costs and stats live in `src/game/towers.ts`. |
-| Placement | A tower goes on an empty grass tile only. Never on the path, the start tile, the base tile, or another tower. |
-| Refused placement | No money is spent. The player sees the reason in the HUD. |
-| Enemies | 10 HP, killed by tower damage. A kill pays a bounty of $20. An enemy that reaches the base pays nothing. |
-| Arrow | Fast single-target shots. |
-| Ice | Low damage. Slows the enemy it hits to 50% speed for 2 s. Slows do not stack. Re-hitting refreshes the timer. |
-| Cannon | Slow shots. Full damage to every enemy within the splash radius of the impact point. |
+| Towers | Arrow $50, Ice $75, Cannon $100. Three levels each, with two upgrades. Stats and prices live in `src/game/towers.ts`. |
+| Placement | A tower goes on an empty grass tile only. Never on the path, the start tile, the base tile, or another tower. A refused placement spends nothing and the HUD says why. |
+| Selling | 70% of everything spent on the tower (build plus upgrades), rounded down to whole dollars. |
+| Enemies | Infantry, fast, heavy, and one boss on wave 10. Stats live in `src/game/enemies.ts`. |
+| Bounty | Paid per enemy type when tower damage kills it. An enemy that reaches the base pays nothing and costs 1 HP, whatever its type. |
+| Waves | 10 waves defined in `src/game/waves.ts`. Enemies spawn in tight groups. The player presses Start wave. A wave that ends with the base standing pays $50. |
+| Win and lose | Win when wave 10 ends with the base standing. Lose when base HP reaches 0. |
 | Targeting | A tower shoots the in-range enemy that is furthest along the path. |
+| Arrow | Fast homing single-target shots. |
+| Ice | Slows the enemy it hits. Slows do not stack. Re-hitting refreshes the timer. |
+| Cannon | Slow ballistic shells. A shell explodes where its target stood when fired, with full damage to every enemy in the splash radius. Fast enemies can outrun it. |
+| Balance rule | Every tower has a job. Cannons beat clumps and heavy enemies, arrows beat fast and lone enemies, ice multiplies the rest. Arrow + ice alone must lose before wave 8, cannon alone must lose, and a mix must win. `tests/game/balance.test.ts` enforces this. |
 
 ## Session roadmap
 
 | Session | Scope | Status |
 | --- | --- | --- |
 | 1 | Skeleton: isometric map, fixed path, enemies moving along the path, enemy reaching base deducts 1 HP | Done |
-| 2 | Combat: tower placement, money, projectiles, ice slow, cannon splash, bounties | In progress |
-| 3 | Waves, upgrades, selling towers | Out of scope until asked |
+| 2 | Combat: tower placement, money, projectiles, ice slow, cannon splash, bounties | Done |
+| 3 | Waves, enemy types, upgrades, selling, pause and speed, win and lose, balance | In review |
+| 4+ | Not yet planned | Out of scope |
 
 ## Out of scope until the user asks
 
-Waves and wave timers, tower upgrades, selling towers, particle or sound effects, enemy types, menus, save data. Do not add these, and do not add hooks or stubs for them ahead of time.
+Enemy abilities (armor, healing, flying), more maps, particle or sound effects, difficulty settings, tower targeting modes, save data, menus. Do not add these, and do not add hooks or stubs for them ahead of time.
 
-HP bars, range rings and placement highlights are UI feedback, not effects. They are allowed.
+HP bars, range rings, level markers and placement highlights are UI feedback, not effects. They are allowed.
 
 ## Working agreement
 
 - Each session has a spec in `.kiro/specs/`. Build only what the active spec lists.
-- Add tests for game logic when the user asks for them. Session 2 asks for them.
+- Add tests for game logic when the user asks for them. Sessions 2 and 3 ask for them.
+- When a number is retuned, re-run `npm test`. The balance tests fail on purpose if the game stops having every tower matter.
 - Work on a feature branch and open a PR. Do not merge it. The user verifies in a real browser first.
 - End each session by telling the user how to run the game and listing the acceptance steps.

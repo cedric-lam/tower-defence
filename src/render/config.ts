@@ -45,6 +45,22 @@ export const BASE_ROOF_HEIGHT = 0.4;
 export const ENEMY_BODY_SIZE = 0.38;
 export const ENEMY_HEAD_RADIUS = 0.15;
 
+/** Look of each enemy type. `scale` multiplies the whole figure, including its HP bar. */
+export const ENEMY_STYLES = {
+  infantry: { body: 0xd64545, head: 0xf2c29b, scale: 1 },
+  fast: { body: 0xf2a33a, head: 0xffe0a3, scale: 0.75 },
+  heavy: { body: 0x6b4a8f, head: 0xcdb7e6, scale: 1.45 },
+  boss: { body: 0x1f1f2a, head: 0xe24b4b, scale: 2.1 },
+} as const;
+
+/** Tower models grow a little with each level and carry one gold marker per upgrade. */
+export const TOWER_LEVEL_SCALE_STEP = 0.12;
+export const TOWER_PIP_COLOR = 0xffd84a;
+export const TOWER_PIP_RADIUS = 0.07;
+export const TOWER_PIP_HEIGHT = 1.12;
+
+export const SELECTION_COLOR = 0xffd84a;
+
 export const HP_BAR_WIDTH = 0.55;
 export const HP_BAR_HEIGHT = 0.07;
 export const HP_BAR_Y = 0.85;

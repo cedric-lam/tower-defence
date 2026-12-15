@@ -1,20 +1,29 @@
 import {
   BASE_DAMAGE_PER_ENEMY,
   BASE_MAX_HP,
-  ENEMY_BOUNTY,
-  ENEMY_MAX_HP,
-  ENEMY_SPEED,
   GRID_COLS,
   GRID_ROWS,
+  MAX_STEP,
   PATH_WAYPOINTS,
   STARTING_MONEY,
+  WAVE_CLEAR_BONUS,
 } from "./config";
+import { ENEMY_SPECS, type EnemyTypeId } from "./enemies";
 import { Grid } from "./grid";
 import { Path, type GridPoint } from "./path";
-import { TOWER_SPECS, type TowerSpec, type TowerTypeId } from "./towers";
+import {
+  buildCost,
+  sellValue,
+  towerStats,
+  upgradeCost,
+  type TowerLevelSpec,
+  type TowerTypeId,
+} from "./towers";
+import { WAVES, spawnSchedule, type SpawnEvent } from "./waves";
 
 export interface Enemy {
   readonly id: number;
+  readonly type: EnemyTypeId;
   /** Tiles walked along the path. */
   distance: number;
   /** Current position in grid units. */
@@ -32,6 +41,10 @@ export interface Tower {
   readonly type: TowerTypeId;
   readonly col: number;
   readonly row: number;
+  /** 1 to 3. */
+  level: number;
+  /** Everything spent on this tower: build cost plus upgrades. */
+  invested: number;
   /** Seconds until the tower may fire again. */
   cooldown: number;
 }
@@ -44,6 +57,8 @@ export interface Projectile {
   readonly targetId: number;
   /** Last known target position. Used when the target has already gone. */
   targetPosition: GridPoint;
+  /** Stats at the moment of firing. Later upgrades or a sale do not change a shot in flight. */
+  readonly stats: TowerLevelSpec;
 }
 
 export type PlacementFailure =
@@ -59,6 +74,22 @@ export type PlacementResult =
   | { readonly ok: true; readonly tower: Tower }
   | { readonly ok: false; readonly reason: PlacementFailure };
 
+export type UpgradeFailure = "game_over" | "no_tower" | "max_level" | "insufficient_funds";
+
+export type UpgradeResult =
+  | { readonly ok: true; readonly tower: Tower; readonly cost: number }
+  | { readonly ok: false; readonly reason: UpgradeFailure };
+
+export type SellFailure = "game_over" | "no_tower";
+
+export type SellResult =
+  | { readonly ok: true; readonly refund: number }
+  | { readonly ok: false; readonly reason: SellFailure };
+
+export type GameStatus = "playing" | "won" | "lost";
+
+export type GameSpeed = 1 | 2;
+
 export function isSlowed(enemy: Enemy): boolean {
   return enemy.slowRemaining > 0;
 }
@@ -71,6 +102,7 @@ export class Game {
   readonly path = new Path(PATH_WAYPOINTS, GRID_COLS, GRID_ROWS);
   readonly grid = new Grid(GRID_COLS, GRID_ROWS, this.path);
   readonly baseMaxHp = BASE_MAX_HP;
+  readonly totalWaves = WAVES.length;
 
   baseHp = BASE_MAX_HP;
   money = STARTING_MONEY;
@@ -79,6 +111,21 @@ export class Game {
   towers: Tower[] = [];
   projectiles: Projectile[] = [];
 
+  /** Number of the wave that is running, or the last one that ran. 0 before the first wave. */
+  wave = 0;
+  waveActive = false;
+  /** How many waves have ended with the base standing. Each paid the wave-clear bonus. */
+  wavesCleared = 0;
+
+  paused = false;
+  speed: GameSpeed = 1;
+
+  /** Damage that actually took HP off enemies, by tower type. Overkill is not counted. */
+  damageDealt: Record<TowerTypeId, number> = { arrow: 0, ice: 0, cannon: 0 };
+
+  private won = false;
+  private spawnQueue: SpawnEvent[] = [];
+  private waveTime = 0;
   private nextEnemyId = 1;
   private nextTowerId = 1;
   private nextProjectileId = 1;
@@ -88,18 +135,44 @@ export class Game {
     return this.baseHp <= 0;
   }
 
-  spawnEnemy(): void {
-    if (this.isBaseDestroyed) return;
-    this.enemies.push({
-      id: this.nextEnemyId++,
-      distance: 0,
-      position: this.path.positionAt(0),
-      hp: ENEMY_MAX_HP,
-      maxHp: ENEMY_MAX_HP,
-      slowRemaining: 0,
-      slowMultiplier: 1,
-    });
+  get status(): GameStatus {
+    if (this.isBaseDestroyed) return "lost";
+    return this.won ? "won" : "playing";
   }
+
+  get isOver(): boolean {
+    return this.status !== "playing";
+  }
+
+  get canStartWave(): boolean {
+    return !this.isOver && !this.waveActive && this.wave < this.totalWaves;
+  }
+
+  /** Start the next wave. Returns false when a wave is running or the game is over. */
+  startWave(): boolean {
+    if (!this.canStartWave) return false;
+    this.wave += 1;
+    this.waveActive = true;
+    this.waveTime = 0;
+    this.spawnQueue = spawnSchedule(WAVES[this.wave - 1]);
+    return true;
+  }
+
+  /** Spawn one enemy at the start of the path. Used by the test button and by waves. */
+  spawnEnemy(type: EnemyTypeId = "infantry"): void {
+    if (this.isOver) return;
+    this.addEnemy(type, 0);
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  setSpeed(speed: GameSpeed): void {
+    this.speed = speed;
+  }
+
+  // ---- Towers ----
 
   towerAt(col: number, row: number): Tower | undefined {
     return this.towerTiles.get(`${col},${row}`);
@@ -107,7 +180,7 @@ export class Game {
 
   /** Why a tower could not be placed here, or null if it can. Changes nothing. */
   checkPlacement(type: TowerTypeId, col: number, row: number): PlacementFailure | null {
-    if (this.isBaseDestroyed) return "game_over";
+    if (this.isOver) return "game_over";
     if (
       !Number.isInteger(col) ||
       !Number.isInteger(row) ||
@@ -122,7 +195,7 @@ export class Game {
     if (col === this.grid.base.col && row === this.grid.base.row) return "base";
     if (this.grid.tileAt(col, row) === "path") return "path";
     if (this.towerAt(col, row)) return "occupied";
-    if (this.money < TOWER_SPECS[type].cost) return "insufficient_funds";
+    if (this.money < buildCost(type)) return "insufficient_funds";
     return null;
   }
 
@@ -131,17 +204,77 @@ export class Game {
     const reason = this.checkPlacement(type, col, row);
     if (reason) return { ok: false, reason };
 
-    const tower: Tower = { id: this.nextTowerId++, type, col, row, cooldown: 0 };
-    this.money -= TOWER_SPECS[type].cost;
+    const cost = buildCost(type);
+    const tower: Tower = {
+      id: this.nextTowerId++,
+      type,
+      col,
+      row,
+      level: 1,
+      invested: cost,
+      cooldown: 0,
+    };
+    this.money -= cost;
     this.towers.push(tower);
     this.towerTiles.set(`${col},${row}`, tower);
     return { ok: true, tower };
   }
 
+  /** Price of the next upgrade for a tower, or null at the maximum level. */
+  upgradeCostFor(tower: Tower): number | null {
+    return upgradeCost(tower.type, tower.level);
+  }
+
+  /** What selling this tower would pay right now. */
+  sellValueFor(tower: Tower): number {
+    return sellValue(tower.invested);
+  }
+
+  /** Raise the tower on this tile by one level and pay for it, or refuse and change nothing. */
+  upgradeTower(col: number, row: number): UpgradeResult {
+    if (this.isOver) return { ok: false, reason: "game_over" };
+    const tower = this.towerAt(col, row);
+    if (!tower) return { ok: false, reason: "no_tower" };
+    const cost = upgradeCost(tower.type, tower.level);
+    if (cost === null) return { ok: false, reason: "max_level" };
+    if (this.money < cost) return { ok: false, reason: "insufficient_funds" };
+
+    this.money -= cost;
+    tower.level += 1;
+    tower.invested += cost;
+    return { ok: true, tower, cost };
+  }
+
+  /** Remove the tower on this tile and pay back its sell value. */
+  sellTower(col: number, row: number): SellResult {
+    if (this.isOver) return { ok: false, reason: "game_over" };
+    const tower = this.towerAt(col, row);
+    if (!tower) return { ok: false, reason: "no_tower" };
+
+    const refund = sellValue(tower.invested);
+    this.money += refund;
+    this.towers = this.towers.filter((t) => t.id !== tower.id);
+    this.towerTiles.delete(`${col},${row}`);
+    return { ok: true, refund };
+  }
+
+  // ---- Time ----
+
+  /**
+   * Advance the game by `dt` real seconds. Paused or finished games do not move.
+   * At x2 speed twice the time passes. Time is cut into slices of at most MAX_STEP, so a
+   * long frame or x2 speed gives the same outcome as many short frames.
+   */
   update(dt: number): void {
-    this.updateEnemies(dt);
-    this.updateTowers(dt);
-    this.updateProjectiles(dt);
+    if (this.paused || this.isOver) return;
+    const scaled = dt * this.speed;
+    if (scaled <= 0) return;
+
+    const slices = Math.max(1, Math.ceil(scaled / MAX_STEP - 1e-9));
+    const slice = scaled / slices;
+    for (let i = 0; i < slices && !this.isOver; i++) {
+      this.step(slice);
+    }
   }
 
   reset(): void {
@@ -152,14 +285,67 @@ export class Game {
     this.towers = [];
     this.projectiles = [];
     this.towerTiles.clear();
+    this.wave = 0;
+    this.waveActive = false;
+    this.wavesCleared = 0;
+    this.paused = false;
+    this.damageDealt = { arrow: 0, ice: 0, cannon: 0 };
+    this.won = false;
+    this.spawnQueue = [];
+    this.waveTime = 0;
+  }
+
+  private step(dt: number): void {
+    this.updateEnemies(dt);
+    this.updateWaveSpawns(dt);
+    this.updateTowers(dt);
+    this.updateProjectiles(dt);
+    this.checkWaveEnd();
+  }
+
+  // ---- Waves ----
+
+  private updateWaveSpawns(dt: number): void {
+    if (!this.waveActive) return;
+    this.waveTime += dt;
+    while (this.spawnQueue.length > 0 && this.spawnQueue[0].time <= this.waveTime) {
+      const event = this.spawnQueue.shift() as SpawnEvent;
+      // Start the enemy where it would be had it spawned at its exact time inside this slice.
+      const head = (this.waveTime - event.time) * ENEMY_SPECS[event.type].speed;
+      this.addEnemy(event.type, head);
+    }
+  }
+
+  private checkWaveEnd(): void {
+    if (!this.waveActive || this.isBaseDestroyed) return;
+    if (this.spawnQueue.length > 0 || this.enemies.length > 0) return;
+
+    this.waveActive = false;
+    this.wavesCleared += 1;
+    this.money += WAVE_CLEAR_BONUS;
+    if (this.wave >= this.totalWaves) this.won = true;
   }
 
   // ---- Enemies ----
 
+  private addEnemy(type: EnemyTypeId, distance: number): void {
+    const spec = ENEMY_SPECS[type];
+    this.enemies.push({
+      id: this.nextEnemyId++,
+      type,
+      distance,
+      position: this.path.positionAt(distance),
+      hp: spec.maxHp,
+      maxHp: spec.maxHp,
+      slowRemaining: 0,
+      slowMultiplier: 1,
+    });
+  }
+
   private updateEnemies(dt: number): void {
     const survivors: Enemy[] = [];
     for (const enemy of this.enemies) {
-      const speed = ENEMY_SPEED * (isSlowed(enemy) ? enemy.slowMultiplier : 1);
+      const speed = ENEMY_SPECS[enemy.type].speed * (isSlowed(enemy) ? enemy.slowMultiplier : 1);
       enemy.distance += speed * dt;
       enemy.slowRemaining = Math.max(0, enemy.slowRemaining - dt);
       if (enemy.distance >= this.path.length) {
@@ -184,7 +370,7 @@ export class Game {
         alive.push(enemy);
       } else {
         this.kills += 1;
-        this.money += ENEMY_BOUNTY;
+        this.money += ENEMY_SPECS[enemy.type].bounty;
       }
     }
     this.enemies = alive;
@@ -197,8 +383,8 @@ export class Game {
       tower.cooldown = Math.max(0, tower.cooldown - dt);
       if (tower.cooldown > 0) continue;
 
-      const spec = TOWER_SPECS[tower.type];
-      const target = this.pickTarget(tower, spec);
+      const stats = towerStats(tower.type, tower.level);
+      const target = this.pickTarget(tower, stats);
       if (!target) continue;
 
       this.projectiles.push({
@@ -207,18 +393,19 @@ export class Game {
         position: { x: tower.col, y: tower.row },
         targetId: target.id,
         targetPosition: { ...target.position },
+        stats,
       });
-      tower.cooldown = spec.fireInterval;
+      tower.cooldown = stats.fireInterval;
     }
   }
 
   /** The in-range enemy that is furthest along the path. */
-  private pickTarget(tower: Tower, spec: TowerSpec): Enemy | undefined {
+  private pickTarget(tower: Tower, stats: TowerLevelSpec): Enemy | undefined {
     const origin = { x: tower.col, y: tower.row };
     let best: Enemy | undefined;
     for (const enemy of this.enemies) {
       if (enemy.hp <= 0) continue;
-      if (distanceBetween(origin, enemy.position) > spec.range) continue;
+      if (distanceBetween(origin, enemy.position) > stats.range) continue;
       if (!best || enemy.distance > best.distance) best = enemy;
     }
     return best;
@@ -229,30 +416,31 @@ export class Game {
   private updateProjectiles(dt: number): void {
     const flying: Projectile[] = [];
     for (const projectile of this.projectiles) {
-      const spec = TOWER_SPECS[projectile.type];
-      const target = this.enemies.find(
-        (e) => e.id === projectile.targetId && e.hp > 0,
-      );
+      const { stats } = projectile;
+      const ballistic = stats.splashRadius !== undefined;
+      const target = ballistic
+        ? undefined
+        : this.enemies.find((e) => e.id === projectile.targetId && e.hp > 0);
 
-      if (target) {
+      if (!ballistic) {
+        if (!target) continue; // A homing shot whose target is gone vanishes without damage.
         projectile.targetPosition = { ...target.position };
-      } else if (spec.splashRadius === undefined) {
-        // Single-target shot whose target is gone: it vanishes without damage.
-        continue;
       }
+      // A ballistic shell (cannon) never re-aims. It explodes where the target stood when it was fired,
+      // so fast enemies can run out from under it.
 
       const dx = projectile.targetPosition.x - projectile.position.x;
       const dy = projectile.targetPosition.y - projectile.position.y;
       const remaining = Math.hypot(dx, dy);
-      const step = spec.projectileSpeed * dt;
+      const reach = stats.projectileSpeed * dt;
 
-      if (remaining <= step) {
-        this.impact(spec, target, projectile.targetPosition);
+      if (remaining <= reach) {
+        this.impact(projectile, target);
         this.collectKills();
       } else {
         projectile.position = {
-          x: projectile.position.x + (dx / remaining) * step,
-          y: projectile.position.y + (dy / remaining) * step,
+          x: projectile.position.x + (dx / remaining) * reach,
+          y: projectile.position.y + (dy / remaining) * reach,
         };
         flying.push(projectile);
       }
@@ -260,24 +448,27 @@ export class Game {
     this.projectiles = flying;
   }
 
-  private impact(spec: TowerSpec, target: Enemy | undefined, point: GridPoint): void {
-    if (spec.splashRadius !== undefined) {
+  private impact(projectile: Projectile, target: Enemy | undefined): void {
+    const { stats, type, targetPosition } = projectile;
+    if (stats.splashRadius !== undefined) {
       for (const enemy of this.enemies) {
-        if (enemy.hp > 0 && distanceBetween(enemy.position, point) <= spec.splashRadius) {
-          this.hit(enemy, spec);
+        if (enemy.hp > 0 && distanceBetween(enemy.position, targetPosition) <= stats.splashRadius) {
+          this.hit(enemy, stats, type);
         }
       }
     } else if (target) {
-      this.hit(target, spec);
+      this.hit(target, stats, type);
     }
   }
 
-  private hit(enemy: Enemy, spec: TowerSpec): void {
-    enemy.hp -= spec.damage;
-    if (spec.slowDuration !== undefined && spec.slowMultiplier !== undefined) {
+  private hit(enemy: Enemy, stats: TowerLevelSpec, type: TowerTypeId): void {
+    const dealt = Math.min(Math.max(enemy.hp, 0), stats.damage);
+    this.damageDealt[type] += dealt;
+    enemy.hp -= stats.damage;
+    if (stats.slowDuration !== undefined && stats.slowMultiplier !== undefined) {
       // Refresh, never stack.
-      enemy.slowRemaining = spec.slowDuration;
-      enemy.slowMultiplier = spec.slowMultiplier;
+      enemy.slowRemaining = stats.slowDuration;
+      enemy.slowMultiplier = stats.slowMultiplier;
     }
   }
 }

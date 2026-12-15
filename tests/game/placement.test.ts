@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { STARTING_MONEY } from "../../src/game/config";
 import { Game } from "../../src/game/game";
-import { TOWER_SPECS, type TowerTypeId } from "../../src/game/towers";
+import { buildCost, type TowerTypeId } from "../../src/game/towers";
 
 describe("tower costs", () => {
   it("are $50, $75 and $100", () => {
-    expect(TOWER_SPECS.arrow.cost).toBe(50);
-    expect(TOWER_SPECS.ice.cost).toBe(75);
-    expect(TOWER_SPECS.cannon.cost).toBe(100);
+    expect(buildCost("arrow")).toBe(50);
+    expect(buildCost("ice")).toBe(75);
+    expect(buildCost("cannon")).toBe(100);
   });
 });
 
@@ -127,6 +127,13 @@ describe("placing towers", () => {
     game.baseHp = 0;
     expect(game.placeTower("arrow", 4, 2)).toEqual({ ok: false, reason: "game_over" });
     expect(game.money).toBe(200);
+  });
+
+  it("places a new tower at level 1 with its build cost invested", () => {
+    const game = new Game();
+    const result = game.placeTower("cannon", 4, 2);
+    expect(result.ok && result.tower.level).toBe(1);
+    expect(result.ok && result.tower.invested).toBe(100);
   });
 
   it("reset gives back $200 and removes towers so the tile is free again", () => {

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Grid } from "../game/grid";
-import type { Enemy } from "../game/game";
+import { isSlowed, type Enemy, type Projectile, type Tower } from "../game/game";
+import type { TowerTypeId } from "../game/towers";
 import {
   BASE_KEEP_HEIGHT,
   BASE_KEEP_SIZE,
@@ -14,7 +15,17 @@ import {
   ENEMY_BODY_SIZE,
   ENEMY_HEAD_RADIUS,
   GROUND_HEIGHT,
+  HOVER_HEIGHT,
+  HOVER_OPACITY,
+  HP_BAR_HEIGHT,
+  HP_BAR_LOW_FRACTION,
+  HP_BAR_WIDTH,
+  HP_BAR_Y,
   PATH_HEIGHT,
+  PROJECTILE_HEIGHT,
+  PROJECTILE_RADIUS,
+  RANGE_DISC_OPACITY,
+  RANGE_RING_OPACITY,
   SCENE_MAX_HEIGHT,
   SHADOW_MAP_SIZE,
   START_MARKER_HEIGHT,
@@ -25,14 +36,44 @@ import {
 /** The part of game state the renderer is allowed to read. */
 export interface RenderState {
   readonly enemies: readonly Enemy[];
+  readonly towers: readonly Tower[];
+  readonly projectiles: readonly Projectile[];
+}
+
+/** The tile under the pointer while a tower type is selected. */
+export interface HoverState {
+  readonly col: number;
+  readonly row: number;
+  /** True when placing here would succeed. */
+  readonly valid: boolean;
+  /** Tower range in grid units, drawn as a ring around the tile. */
+  readonly range: number;
+}
+
+export interface TileRef {
+  readonly col: number;
+  readonly row: number;
+}
+
+interface EnemyView {
+  readonly group: THREE.Group;
+  readonly body: THREE.Mesh;
+  readonly barFill: THREE.Mesh;
 }
 
 export class IsoRenderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
-  private readonly enemyMeshes = new Map<number, THREE.Group>();
   private readonly resizeObserver: ResizeObserver;
+
+  /** Everything the pointer can hit: tiles, base, towers. Each carries `userData.tile`. */
+  private readonly pickRoot = new THREE.Group();
+  private readonly raycaster = new THREE.Raycaster();
+
+  private readonly towerViews = new Map<number, THREE.Group>();
+  private readonly enemyViews = new Map<number, EnemyView>();
+  private readonly projectileViews = new Map<number, THREE.Mesh>();
 
   private readonly enemyBodyGeometry = new THREE.BoxGeometry(
     ENEMY_BODY_SIZE,
@@ -41,7 +82,39 @@ export class IsoRenderer {
   );
   private readonly enemyHeadGeometry = new THREE.SphereGeometry(ENEMY_HEAD_RADIUS, 16, 12);
   private readonly enemyBodyMaterial = new THREE.MeshStandardMaterial({ color: COLORS.enemyBody });
+  private readonly enemySlowedMaterial = new THREE.MeshStandardMaterial({
+    color: COLORS.enemySlowed,
+  });
   private readonly enemyHeadMaterial = new THREE.MeshStandardMaterial({ color: COLORS.enemyHead });
+
+  private readonly barBackGeometry = new THREE.BoxGeometry(HP_BAR_WIDTH, HP_BAR_HEIGHT, 0.02);
+  private readonly barFillGeometry = new THREE.BoxGeometry(HP_BAR_WIDTH, HP_BAR_HEIGHT * 0.7, 0.02);
+  private readonly barBackMaterial = new THREE.MeshBasicMaterial({ color: COLORS.hpBarBack });
+  private readonly barFillMaterial = new THREE.MeshBasicMaterial({ color: COLORS.hpBarFill });
+  private readonly barLowMaterial = new THREE.MeshBasicMaterial({ color: COLORS.hpBarLow });
+
+  private readonly projectileGeometries: Record<TowerTypeId, THREE.SphereGeometry> = {
+    arrow: new THREE.SphereGeometry(PROJECTILE_RADIUS.arrow, 10, 8),
+    ice: new THREE.SphereGeometry(PROJECTILE_RADIUS.ice, 12, 10),
+    cannon: new THREE.SphereGeometry(PROJECTILE_RADIUS.cannon, 14, 12),
+  };
+  private readonly projectileMaterials: Record<TowerTypeId, THREE.MeshStandardMaterial> = {
+    arrow: new THREE.MeshStandardMaterial({
+      color: COLORS.arrowProjectile,
+      emissive: COLORS.arrowProjectile,
+      emissiveIntensity: 0.4,
+    }),
+    ice: new THREE.MeshStandardMaterial({
+      color: COLORS.iceProjectile,
+      emissive: COLORS.iceProjectile,
+      emissiveIntensity: 0.5,
+    }),
+    cannon: new THREE.MeshStandardMaterial({ color: COLORS.cannonProjectile }),
+  };
+
+  private readonly hoverTile: THREE.Mesh;
+  private readonly hoverRing: THREE.Mesh;
+  private readonly hoverDisc: THREE.Mesh;
 
   constructor(
     private readonly container: HTMLElement,
@@ -54,8 +127,33 @@ export class IsoRenderer {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
+    this.scene.add(this.pickRoot);
     this.buildLights();
     this.buildMap();
+
+    const hoverMaterial = (opacity: number): THREE.MeshBasicMaterial =>
+      new THREE.MeshBasicMaterial({
+        color: COLORS.hoverValid,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      });
+    this.hoverTile = new THREE.Mesh(
+      new THREE.BoxGeometry(TILE_SIZE, HOVER_HEIGHT, TILE_SIZE),
+      hoverMaterial(HOVER_OPACITY),
+    );
+    this.hoverRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.97, 1, 64),
+      hoverMaterial(RANGE_RING_OPACITY),
+    );
+    this.hoverDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 64), hoverMaterial(RANGE_DISC_OPACITY));
+    this.hoverRing.rotation.x = -Math.PI / 2;
+    this.hoverDisc.rotation.x = -Math.PI / 2;
+    for (const mesh of [this.hoverTile, this.hoverRing, this.hoverDisc]) {
+      mesh.visible = false;
+      mesh.renderOrder = 10;
+      this.scene.add(mesh);
+    }
 
     this.resize();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -64,8 +162,65 @@ export class IsoRenderer {
 
   /** Draw one frame from the current game state. */
   render(state: RenderState): void {
+    this.syncTowers(state.towers);
     this.syncEnemies(state.enemies);
+    this.syncProjectiles(state.projectiles);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** The grid tile under a screen point (client coordinates), or null if over empty space. */
+  pickTile(clientX: number, clientY: number): TileRef | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -(((clientY - rect.top) / rect.height) * 2 - 1),
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.pickRoot.children, true);
+    for (const hit of hits) {
+      let object: THREE.Object3D | null = hit.object;
+      while (object) {
+        const tile = object.userData.tile as TileRef | undefined;
+        if (tile) return tile;
+        object = object.parent;
+      }
+    }
+    return null;
+  }
+
+  /** Screen position (client coordinates) of the top-centre of a tile. Used for input checks. */
+  tileScreenPosition(col: number, row: number): { x: number; y: number } {
+    const top = this.grid.tileAt(col, row) === "path" ? PATH_HEIGHT : GROUND_HEIGHT;
+    const p = new THREE.Vector3(this.worldX(col), top, this.worldZ(row)).project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + ((p.x + 1) / 2) * rect.width,
+      y: rect.top + ((1 - p.y) / 2) * rect.height,
+    };
+  }
+
+  /** Show or hide the placement preview for the tile under the pointer. */
+  setHover(hover: HoverState | null): void {
+    const meshes = [this.hoverTile, this.hoverRing, this.hoverDisc];
+    if (!hover) {
+      for (const mesh of meshes) mesh.visible = false;
+      return;
+    }
+    const color = hover.valid ? COLORS.hoverValid : COLORS.hoverInvalid;
+    const top = this.grid.tileAt(hover.col, hover.row) === "path" ? PATH_HEIGHT : GROUND_HEIGHT;
+    const x = this.worldX(hover.col);
+    const z = this.worldZ(hover.row);
+
+    this.hoverTile.position.set(x, top + HOVER_HEIGHT / 2, z);
+    for (const mesh of [this.hoverRing, this.hoverDisc]) {
+      mesh.position.set(x, GROUND_HEIGHT + 0.03, z);
+      mesh.scale.set(hover.range, hover.range, 1);
+    }
+    for (const mesh of meshes) {
+      (mesh.material as THREE.MeshBasicMaterial).color.setHex(color);
+      mesh.visible = true;
+    }
   }
 
   // ---- Coordinate mapping: the only place grid units become world units. ----
@@ -102,6 +257,10 @@ export class IsoRenderer {
     this.scene.add(sun);
   }
 
+  private tagTile(object: THREE.Object3D, col: number, row: number): void {
+    object.userData.tile = { col, row } satisfies TileRef;
+  }
+
   private buildMap(): void {
     const groundGeometry = new THREE.BoxGeometry(TILE_SIZE, GROUND_HEIGHT, TILE_SIZE);
     const pathGeometry = new THREE.BoxGeometry(TILE_SIZE, PATH_HEIGHT, TILE_SIZE);
@@ -121,7 +280,8 @@ export class IsoRenderer {
         mesh.position.set(this.worldX(col), height / 2, this.worldZ(row));
         mesh.castShadow = true;
         mesh.receiveShadow = true;
-        this.scene.add(mesh);
+        this.tagTile(mesh, col, row);
+        this.pickRoot.add(mesh);
       }
     }
 
@@ -141,7 +301,8 @@ export class IsoRenderer {
       this.worldZ(row),
     );
     marker.receiveShadow = true;
-    this.scene.add(marker);
+    this.tagTile(marker, col, row);
+    this.pickRoot.add(marker);
   }
 
   private buildBase(): void {
@@ -155,7 +316,8 @@ export class IsoRenderer {
     );
     pad.position.set(x, PATH_HEIGHT + START_MARKER_HEIGHT / 2, z);
     pad.receiveShadow = true;
-    this.scene.add(pad);
+    this.tagTile(pad, col, row);
+    this.pickRoot.add(pad);
 
     const baseY = PATH_HEIGHT + START_MARKER_HEIGHT;
     const keep = new THREE.Mesh(
@@ -165,7 +327,8 @@ export class IsoRenderer {
     keep.position.set(x, baseY + BASE_KEEP_HEIGHT / 2, z);
     keep.castShadow = true;
     keep.receiveShadow = true;
-    this.scene.add(keep);
+    this.tagTile(keep, col, row);
+    this.pickRoot.add(keep);
 
     const roof = new THREE.Mesh(
       new THREE.ConeGeometry(BASE_ROOF_RADIUS, BASE_ROOF_HEIGHT, 4),
@@ -174,12 +337,90 @@ export class IsoRenderer {
     roof.rotation.y = Math.PI / 4;
     roof.position.set(x, baseY + BASE_KEEP_HEIGHT + BASE_ROOF_HEIGHT / 2, z);
     roof.castShadow = true;
-    this.scene.add(roof);
+    this.tagTile(roof, col, row);
+    this.pickRoot.add(roof);
+  }
+
+  // ---- Towers ----
+
+  private createTowerMesh(type: TowerTypeId): THREE.Group {
+    const group = new THREE.Group();
+    const add = (mesh: THREE.Mesh): void => {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    };
+
+    if (type === "arrow") {
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.3, 0.6, 10),
+        new THREE.MeshStandardMaterial({ color: COLORS.arrowTowerBase }),
+      );
+      shaft.position.y = 0.3;
+      const roof = new THREE.Mesh(
+        new THREE.ConeGeometry(0.34, 0.4, 10),
+        new THREE.MeshStandardMaterial({ color: COLORS.arrowTowerTop }),
+      );
+      roof.position.y = 0.8;
+      add(shaft);
+      add(roof);
+    } else if (type === "ice") {
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.26, 0.32, 0.45, 6),
+        new THREE.MeshStandardMaterial({ color: COLORS.iceTowerBase }),
+      );
+      pillar.position.y = 0.225;
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 16, 12),
+        new THREE.MeshStandardMaterial({
+          color: COLORS.iceTowerOrb,
+          emissive: COLORS.iceTowerOrb,
+          emissiveIntensity: 0.35,
+        }),
+      );
+      orb.position.y = 0.62;
+      add(pillar);
+      add(orb);
+    } else {
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(0.66, 0.32, 0.66),
+        new THREE.MeshStandardMaterial({ color: COLORS.cannonTowerBase }),
+      );
+      base.position.y = 0.16;
+      const barrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.13, 0.17, 0.6, 12),
+        new THREE.MeshStandardMaterial({ color: COLORS.cannonTowerBarrel }),
+      );
+      barrel.rotation.set(0, Math.PI / 4, Math.PI / 2.6);
+      barrel.position.set(0.1, 0.46, 0.1);
+      add(base);
+      add(barrel);
+    }
+    return group;
+  }
+
+  private syncTowers(towers: readonly Tower[]): void {
+    const live = new Set<number>();
+    for (const tower of towers) {
+      live.add(tower.id);
+      if (this.towerViews.has(tower.id)) continue;
+      const view = this.createTowerMesh(tower.type);
+      view.position.set(this.worldX(tower.col), GROUND_HEIGHT, this.worldZ(tower.row));
+      this.tagTile(view, tower.col, tower.row);
+      this.towerViews.set(tower.id, view);
+      this.pickRoot.add(view);
+    }
+    for (const [id, view] of this.towerViews) {
+      if (!live.has(id)) {
+        this.pickRoot.remove(view);
+        this.towerViews.delete(id);
+      }
+    }
   }
 
   // ---- Enemies ----
 
-  private createEnemyMesh(): THREE.Group {
+  private createEnemyView(): EnemyView {
     const group = new THREE.Group();
     const body = new THREE.Mesh(this.enemyBodyGeometry, this.enemyBodyMaterial);
     body.position.y = ENEMY_BODY_SIZE / 2;
@@ -187,30 +428,77 @@ export class IsoRenderer {
     const head = new THREE.Mesh(this.enemyHeadGeometry, this.enemyHeadMaterial);
     head.position.y = ENEMY_BODY_SIZE + ENEMY_HEAD_RADIUS * 0.7;
     head.castShadow = true;
-    group.add(body, head);
-    return group;
+
+    // The bar is turned 45 degrees so its long side runs across the screen.
+    const bar = new THREE.Group();
+    bar.rotation.y = Math.PI / 4;
+    bar.position.y = HP_BAR_Y;
+    const back = new THREE.Mesh(this.barBackGeometry, this.barBackMaterial);
+    const barFill = new THREE.Mesh(this.barFillGeometry, this.barFillMaterial);
+    barFill.position.z = 0.015;
+    bar.add(back, barFill);
+
+    group.add(body, head, bar);
+    return { group, body, barFill };
   }
 
   private syncEnemies(enemies: readonly Enemy[]): void {
     const live = new Set<number>();
     for (const enemy of enemies) {
       live.add(enemy.id);
-      let mesh = this.enemyMeshes.get(enemy.id);
-      if (!mesh) {
-        mesh = this.createEnemyMesh();
-        this.enemyMeshes.set(enemy.id, mesh);
-        this.scene.add(mesh);
+      let view = this.enemyViews.get(enemy.id);
+      if (!view) {
+        view = this.createEnemyView();
+        this.enemyViews.set(enemy.id, view);
+        this.scene.add(view.group);
       }
-      mesh.position.set(
+      view.group.position.set(
         this.worldX(enemy.position.x),
         PATH_HEIGHT,
         this.worldZ(enemy.position.y),
       );
+      view.body.material = isSlowed(enemy) ? this.enemySlowedMaterial : this.enemyBodyMaterial;
+
+      const fraction = Math.min(1, Math.max(0, enemy.hp / enemy.maxHp));
+      view.barFill.scale.x = Math.max(fraction, 0.001);
+      view.barFill.position.x = -((1 - fraction) * HP_BAR_WIDTH) / 2;
+      view.barFill.material =
+        fraction <= HP_BAR_LOW_FRACTION ? this.barLowMaterial : this.barFillMaterial;
     }
-    for (const [id, mesh] of this.enemyMeshes) {
+    for (const [id, view] of this.enemyViews) {
+      if (!live.has(id)) {
+        this.scene.remove(view.group);
+        this.enemyViews.delete(id);
+      }
+    }
+  }
+
+  // ---- Projectiles ----
+
+  private syncProjectiles(projectiles: readonly Projectile[]): void {
+    const live = new Set<number>();
+    for (const projectile of projectiles) {
+      live.add(projectile.id);
+      let mesh = this.projectileViews.get(projectile.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(
+          this.projectileGeometries[projectile.type],
+          this.projectileMaterials[projectile.type],
+        );
+        mesh.castShadow = true;
+        this.projectileViews.set(projectile.id, mesh);
+        this.scene.add(mesh);
+      }
+      mesh.position.set(
+        this.worldX(projectile.position.x),
+        PROJECTILE_HEIGHT,
+        this.worldZ(projectile.position.y),
+      );
+    }
+    for (const [id, mesh] of this.projectileViews) {
       if (!live.has(id)) {
         this.scene.remove(mesh);
-        this.enemyMeshes.delete(id);
+        this.projectileViews.delete(id);
       }
     }
   }

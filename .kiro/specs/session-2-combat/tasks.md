@@ -1,0 +1,34 @@
+# Session 2: Combat - Tasks
+
+- [x] 1. Steering and spec
+  - [x] 1.1 Update `product.md`, `tech.md`, `structure.md`
+  - [x] 1.2 Write requirements, design, tasks
+- [x] 2. Tooling
+  - [x] 2.1 Add Vitest, `npm test`, include `tests/` in `tsconfig.json`
+- [x] 3. Game logic (`src/game`)
+  - [x] 3.1 `towers.ts` with the three tower specs
+  - [x] 3.2 Money, enemy HP and bounty in `config.ts` and `game.ts`
+  - [x] 3.3 `checkPlacement` and `placeTower`
+  - [x] 3.4 Targeting, firing and cooldown
+  - [x] 3.5 Projectile flight, impact, slow and splash
+  - [x] 3.6 Kill collection and bounty
+  - _Requirements: R1, R2.3-R2.5, R2.9, R3, R4, R6.1_
+- [x] 4. Tests (`tests/game`)
+  - [x] 4.1 Placement rules
+  - [x] 4.2 Money arithmetic and bounty
+  - [x] 4.3 Damage, slow, splash
+  - _Requirements: R6.3_
+- [x] 5. Rendering (`src/render`)
+  - [x] 5.1 Tower, projectile and enemy HP bar meshes, slow tint
+  - [x] 5.2 Tile picking and hover preview with range ring
+  - _Requirements: R2.7, R3.6, R5.3, R6.2_
+- [x] 6. UI
+  - [x] 6.1 HUD money, kills, tile label, tower buttons, messages
+  - [x] 6.2 `BoardInput` hover and click-to-place, Escape to deselect
+  - _Requirements: R1.2, R2.1, R2.2, R2.5-R2.8, R5_
+- [x] 7. Verify
+  - [x] 7.1 `npm run build` and `npm test` pass
+  - [x] 7.2 `grep -rE "three|document|window" src/game` has no matches
+  - [x] 7.3 Headless run of the acceptance scenario
+  - [x] 7.4 Browser run with real clicks, screenshots checked
+  - [ ] 7.5 User verifies in a real browser, then merges the PR

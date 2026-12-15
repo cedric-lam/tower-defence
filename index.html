@@ -12,7 +12,9 @@
         position: fixed; top: 12px; left: 12px; padding: 10px 14px;
         background: rgba(10, 16, 24, 0.75); color: #eef3f8; border-radius: 8px;
         font-size: 15px; line-height: 1.6; user-select: none;
+        width: 340px;
       }
+      #hud #hud-tile { color: #9fb3c8; font-size: 13px; }
       #hud button {
         margin: 6px 6px 0 0; padding: 6px 12px; border: 0; border-radius: 5px;
         background: #3d7be0; color: #fff; font-size: 14px; cursor: pointer;
@@ -20,6 +22,15 @@
       #hud button.secondary { background: #55606c; }
       #hud button:hover { filter: brightness(1.15); }
       #hud .destroyed { color: #ff7b7b; font-weight: 600; }
+      #hud #hud-money { font-size: 18px; font-weight: 700; color: #ffd966; }
+      #hud .tower-row { margin-top: 6px; }
+      #hud .tower-btn { background: #2f8f5b; border: 2px solid transparent; }
+      #hud .tower-btn.selected { border-color: #ffffff; background: #36b36f; }
+      #hud .tower-btn.unaffordable { background: #5b6670; color: #c5ccd3; }
+      #hud .msg { min-height: 2.7em; margin-top: 6px; font-size: 14px; line-height: 1.35; }
+      #hud .msg.ok { color: #8be59a; }
+      #hud .msg.error { color: #ff8f8f; font-weight: 600; }
+      #hud .msg.info { color: #b9c7d6; }
     </style>
   </head>
   <body>

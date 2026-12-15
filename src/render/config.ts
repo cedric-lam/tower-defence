@@ -9,6 +9,21 @@ export const COLORS = {
   baseRoof: 0xc0392b,
   enemyBody: 0xd64545,
   enemyHead: 0xf2c29b,
+  enemySlowed: 0x4aa8ff,
+  hpBarBack: 0x1a1a1a,
+  hpBarFill: 0x58d05f,
+  hpBarLow: 0xe04b3a,
+  arrowTowerBase: 0x8d6e4b,
+  arrowTowerTop: 0x3f8f4f,
+  iceTowerBase: 0x9fd8f5,
+  iceTowerOrb: 0x4fd0ff,
+  cannonTowerBase: 0x4b4f58,
+  cannonTowerBarrel: 0x1f2227,
+  arrowProjectile: 0xfff1a8,
+  iceProjectile: 0x7fe3ff,
+  cannonProjectile: 0x2b2b2b,
+  hoverValid: 0x3fdc6a,
+  hoverInvalid: 0xe5483a,
   hemisphereSky: 0xdfeaff,
   hemisphereGround: 0x4a5a3a,
   sun: 0xffffff,
@@ -29,6 +44,21 @@ export const BASE_ROOF_HEIGHT = 0.4;
 
 export const ENEMY_BODY_SIZE = 0.38;
 export const ENEMY_HEAD_RADIUS = 0.15;
+
+export const HP_BAR_WIDTH = 0.55;
+export const HP_BAR_HEIGHT = 0.07;
+export const HP_BAR_Y = 0.85;
+/** Below this fraction of max HP the bar turns red. */
+export const HP_BAR_LOW_FRACTION = 0.3;
+
+/** Height above the world floor at which projectiles fly. */
+export const PROJECTILE_HEIGHT = 0.6;
+export const PROJECTILE_RADIUS = { arrow: 0.08, ice: 0.11, cannon: 0.16 } as const;
+
+export const HOVER_HEIGHT = 0.04;
+export const HOVER_OPACITY = 0.5;
+export const RANGE_RING_OPACITY = 0.9;
+export const RANGE_DISC_OPACITY = 0.14;
 
 /** True isometric elevation: atan(1 / sqrt(2)) in degrees. */
 export const CAMERA_ELEVATION_DEG = 35.264;

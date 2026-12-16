@@ -1,14 +1,16 @@
 import * as THREE from "three";
 import type { Effects } from "./effects";
-import { buildFortressModel, clothGeometry, type FortressModel, type Spot } from "./fortress-model";
+import { KEEP_TOP_FALLS, buildFortressModel, clothGeometry, type FortressModel, type Spot } from "./fortress-model";
 import {
   BASE_COLORS as C,
   BASE_DAMAGE_STEPS,
+  BASE_EMBER_FROM,
   BASE_HIT_FLASH,
   BASE_HIT_SECONDS,
   BASE_HIT_SHAKE,
   BASE_REPAIR_SECONDS,
   BASE_SMOKE_FROM,
+  BASE_SOOT_MIN,
 } from "./config";
 
 const rand = (min: number, max: number): number => min + Math.random() * (max - min);
@@ -88,10 +90,10 @@ export class Fortress {
     metalness: 0,
     side: THREE.DoubleSide,
   });
-  private readonly stageMeshes: { intact: THREE.Mesh | null; damage: THREE.Mesh | null }[] = [];
+  private readonly layerMeshes: { mesh: THREE.Mesh; from: number; until: number }[] = [];
 
   private readonly torchFlames: Flame[] = [];
-  private readonly fireFlames: { flame: Flame; from: number }[] = [];
+  private readonly fireFlames: { flame: Flame; from: number; until: number }[] = [];
   private readonly flagGroup = new THREE.Group();
   private readonly flag: FlagPiece[] = [];
   private readonly emblem: THREE.Mesh;
@@ -112,17 +114,12 @@ export class Fortress {
     this.model = buildFortressModel();
     this.root.add(this.shaker);
 
-    const body = this.mesh(this.model.body, true, true);
-    this.shaker.add(body);
-
-    for (let k = 0; k <= BASE_DAMAGE_STEPS; k++) {
-      const stage = this.model.stages[k];
-      const intact = stage.intact ? this.mesh(stage.intact, true, true) : null;
-      const damage = stage.damage ? this.mesh(stage.damage, true, true) : null;
-      if (damage) damage.visible = false;
-      if (intact) this.shaker.add(intact);
-      if (damage) this.shaker.add(damage);
-      this.stageMeshes.push({ intact, damage });
+    for (const layer of this.model.layers) {
+      // Cracks, soot and rubble are too small to leave a readable shadow. Only the big layers cast one.
+      const big = layer.geometry.getAttribute("position").count > 700;
+      const mesh = this.mesh(layer.geometry, big, true);
+      this.shaker.add(mesh);
+      this.layerMeshes.push({ mesh, from: layer.from, until: layer.until });
     }
 
     this.buildFlames();
@@ -170,7 +167,7 @@ export class Fortress {
       flame.group.position.set(fire.at.x, fire.at.y, fire.at.z);
       flame.group.visible = false;
       this.shaker.add(flame.group);
-      this.fireFlames.push({ flame, from: fire.from });
+      this.fireFlames.push({ flame, from: fire.from, until: fire.until });
     }
   }
 
@@ -252,12 +249,8 @@ export class Fortress {
   private applyStep(step: number, force: boolean): void {
     if (!force && step === this.step) return;
     this.step = step;
-    for (let k = 1; k <= BASE_DAMAGE_STEPS; k++) {
-      const { intact, damage } = this.stageMeshes[k];
-      if (intact) intact.visible = step < k;
-      if (damage) damage.visible = step >= k;
-    }
-    for (const { flame, from } of this.fireFlames) flame.group.visible = step >= from;
+    for (const { mesh, from, until } of this.layerMeshes) mesh.visible = step >= from && step < until;
+    for (const { flame, from, until } of this.fireFlames) flame.group.visible = step >= from && step < until;
 
     this.flag.forEach((piece, i) => {
       const kind = flagKind(i, step);
@@ -265,7 +258,12 @@ export class Fortress {
       piece.torn.visible = kind === "torn";
       piece.rag.visible = kind === "rag";
     });
-    this.emblem.visible = step < 9;
+    // Soot: the more damage, the darker the stone.
+    const soot = 1 - (1 - BASE_SOOT_MIN) * (step / BASE_DAMAGE_STEPS);
+    this.material.color.setScalar(soot);
+    this.clothMaterial.color.setScalar(0.5 + 0.5 * soot);
+    this.flagGroup.visible = step < KEEP_TOP_FALLS;
+    this.emblem.visible = step < KEEP_TOP_FALLS;
     for (const banner of this.banners) {
       const kind = bannerKind(step);
       banner.full.visible = kind === "full";
@@ -279,6 +277,7 @@ export class Fortress {
     const before = this.step;
     this.applyStep(BASE_DAMAGE_STEPS, false);
     for (const { flame } of this.fireFlames) flame.group.visible = true;
+    for (const { mesh } of this.layerMeshes) mesh.visible = true;
     draw();
     this.applyStep(before, true);
   }
@@ -329,8 +328,8 @@ export class Fortress {
     this.animateReaction(dt);
     this.animateCloth(dt);
     for (const flame of this.torchFlames) flame.update(this.time);
-    for (const { flame, from } of this.fireFlames) {
-      if (this.step < from) continue;
+    for (const { flame, from, until } of this.fireFlames) {
+      if (this.step < from || this.step >= until) continue;
       flame.update(this.time, 0.8 + 0.1 * (this.step - from));
     }
     if (dt > 0) this.emitAmbient(dt);
@@ -357,7 +356,13 @@ export class Fortress {
       this.repairLeft = Math.max(0, this.repairLeft - dt);
       gold = Math.sin(Math.PI * (1 - this.repairLeft / BASE_REPAIR_SECONDS)) * 0.22;
     }
-    this.material.emissive.setRGB(red + gold * 0.9, red * 0.1 + gold * 0.75, red * 0.06 + gold * 0.3);
+    // Burning inside: a flickering warm glow in the stones once the fires have started.
+    let ember = 0;
+    if (this.step >= BASE_EMBER_FROM) {
+      const level = (this.step - BASE_EMBER_FROM + 1) / (BASE_DAMAGE_STEPS - BASE_EMBER_FROM + 1);
+      ember = level * (0.06 + 0.03 * Math.sin(this.time * 9) + 0.02 * Math.sin(this.time * 23));
+    }
+    this.material.emissive.setRGB(red + gold * 0.9 + ember, red * 0.1 + gold * 0.75 + ember * 0.35, red * 0.06 + gold * 0.3);
     this.clothMaterial.emissive.copy(this.material.emissive);
   }
 
@@ -411,13 +416,13 @@ export class Fortress {
     });
 
     this.model.smoke.forEach((smoke, i) => {
-      if (this.step < smoke.from || this.step < BASE_SMOKE_FROM) return;
+      if (this.step < smoke.from || this.step >= smoke.until || this.step < BASE_SMOKE_FROM) return;
       const level = this.step - smoke.from;
-      this.smokeDue[i] += dt * Math.min(5, 1.2 + level * 0.8);
+      this.smokeDue[i] += dt * Math.min(6, (smoke.heavy ? 2.6 : 1.2) + level * 0.9);
       while (this.smokeDue[i] >= 1) {
         this.smokeDue[i] -= 1;
         const at = this.worldOf(smoke.at);
-        const dark = Math.min(1, 0.25 + this.step * 0.08);
+        const dark = this.step >= 8 || smoke.heavy;
         p.emit({
           layer: "solid",
           x: at.x + rand(-0.03, 0.03),
@@ -428,15 +433,15 @@ export class Fortress {
           vz: rand(-0.04, 0.04),
           life: rand(1.6, 2.5),
           size0: 0.04,
-          size1: rand(0.11, 0.18),
-          color: dark > 0.75 ? 0x4a4a50 : 0x6f7076,
+          size1: rand(0.11, smoke.heavy ? 0.22 : 0.18),
+          color: dark ? 0x3a3a40 : 0x6f7076,
           drag: 0.5,
         });
       }
     });
 
     this.model.fire.forEach((fire, i) => {
-      if (this.step < fire.from) return;
+      if (this.step < fire.from || this.step >= fire.until) return;
       this.fireDue[i] += dt * 9;
       while (this.fireDue[i] >= 1) {
         this.fireDue[i] -= 1;
@@ -473,9 +478,11 @@ export class Fortress {
 }
 
 function flagKind(piece: number, step: number): "full" | "torn" | "rag" | "none" {
-  // The outer pieces go first. The one next to the pole is the last to go.
+  // The outer pieces go first. The one next to the pole is the last to go, and the pole itself snaps at
+  // the step the top of the keep falls.
+  if (step >= KEEP_TOP_FALLS) return "none";
   const limits = [
-    [8, 10],
+    [8, 9],
     [5, 7, 9],
     [2, 4, 6],
   ][piece];
@@ -486,7 +493,7 @@ function flagKind(piece: number, step: number): "full" | "torn" | "rag" | "none"
 }
 
 function bannerKind(step: number): "full" | "torn" | "rag" | "none" {
-  if (step < 4) return "full";
+  if (step < 3) return "full";
   if (step < 6) return "torn";
   if (step < 8) return "rag";
   return "none";

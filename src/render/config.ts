@@ -49,10 +49,14 @@ export const BASE_DAMAGE_STEPS = 10;
 export const BASE_HIT_SECONDS = 0.5;
 export const BASE_HIT_SHAKE = 0.03;
 export const BASE_HIT_FLASH = 0.6;
+/** The stones darken with soot as damage grows. This is the colour multiplier at the last step (1 at none). */
+export const BASE_SOOT_MIN = 0.58;
+/** From this damage step the stones glow faintly from the fires inside. */
+export const BASE_EMBER_FROM = 6;
 /** A repair: how long the base glows. */
 export const BASE_REPAIR_SECONDS = 0.8;
 /** Smoke starts at this many damage steps, and gets thicker with each one after it. */
-export const BASE_SMOKE_FROM = 5;
+export const BASE_SMOKE_FROM = 2;
 
 /** The spawn portal. */
 export const PORTAL_COLORS = {
@@ -84,7 +88,11 @@ export const ENEMY_STYLES = {
   fast: { body: 0xf2a33a, head: 0xffe0a3, scale: 0.85 },
   heavy: { body: 0x6b4a8f, head: 0xcdb7e6, scale: 1.15 },
   boss: { body: 0x1f1f2a, head: 0xe24b4b, scale: 1.3 },
+  titan: { body: 0xe0b44c, head: 0x7df3ff, scale: 1.65 },
 } as const;
+
+/** An enemy with extra HP (a late wave) is drawn this much bigger per doubling of its HP, so the tough ones can be told apart. */
+export const ENEMY_ELITE_SIZE_PER_DOUBLING = 0.09;
 
 /** Enemy animation and effect timing, in seconds of game time. */
 export const ENEMY_FLASH_SECONDS = 0.1;

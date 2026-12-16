@@ -1,3 +1,4 @@
+import { createDevTools } from "./dev-tools";
 import { Game } from "./game/game";
 import { IsoRenderer } from "./render/iso-renderer";
 import { BoardInput } from "./ui/board-input";
@@ -16,7 +17,7 @@ const input = new BoardInput(container, renderer, game, hud);
 
 if (import.meta.env.DEV) {
   // Handle for manual checks from the browser console.
-  (window as unknown as { td: unknown }).td = { game, renderer };
+  (window as unknown as { td: unknown }).td = { game, renderer, ...createDevTools(game) };
 }
 
 let last = performance.now();

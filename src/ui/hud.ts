@@ -656,14 +656,20 @@ export class Hud {
       setText(this.previewTitle, game.isOver ? "" : "The final wave is on its way.");
       return;
     }
-    setText(this.previewTitle, `Next: wave ${preview.wave} · ${preview.total} enemies`);
-    for (const { type, count } of preview.counts) {
+    const label = preview.isFinal ? `Next: FINAL wave ${preview.wave}` : `Next: wave ${preview.wave}`;
+    setText(this.previewTitle, `${label} · ${preview.total} enemies`);
+    for (const { type, count, hpScale } of preview.counts) {
+      const spec = ENEMY_SPECS[type];
       const chip = document.createElement("span");
       chip.className = "preview-chip";
       chip.dataset.type = type;
       const dot = document.createElement("i");
       dot.style.background = `#${ENEMY_STYLES[type].body.toString(16).padStart(6, "0")}`;
-      chip.append(dot, `${count} ${ENEMY_SPECS[type].name.toLowerCase()}`);
+      const notes: string[] = [];
+      if (hpScale !== 1) notes.push(`x${hpScale} HP`);
+      if (spec.baseDamage > 1) notes.push(`costs ${spec.baseDamage} base HP if it gets in`);
+      const text = `${count} ${spec.name.toLowerCase()}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+      chip.append(dot, text);
       this.previewList.appendChild(chip);
     }
   }
@@ -734,7 +740,12 @@ export class Hud {
       );
     } else {
       setText(this.bannerTitle, "DEFEAT");
-      setText(this.bannerText, `The base fell during wave ${game.wave} of ${game.totalWaves}.`);
+      setText(
+        this.bannerText,
+        game.wave === 0
+          ? "The base fell before the first wave."
+          : `The base fell during wave ${game.wave} of ${game.totalWaves}.`,
+      );
     }
   }
 

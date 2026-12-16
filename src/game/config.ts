@@ -7,7 +7,6 @@ export const GRID_COLS = 10;
 export const GRID_ROWS = 8;
 
 export const BASE_MAX_HP = 10;
-export const BASE_DAMAGE_PER_ENEMY = 1;
 
 export const STARTING_MONEY = 200;
 

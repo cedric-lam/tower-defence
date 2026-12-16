@@ -215,7 +215,7 @@ describe("cannon tower", () => {
 
 describe("enemy types", () => {
   it("have their own HP, speed and bounty", () => {
-    for (const type of ["infantry", "fast", "heavy", "boss"] as const) {
+    for (const type of ["infantry", "fast", "heavy", "boss", "titan"] as const) {
       const game = new Game();
       const enemy = spawnAt(game, 0, undefined, type);
       expect(enemy.type).toBe(type);
@@ -225,22 +225,51 @@ describe("enemy types", () => {
     }
   });
 
-  it("order as fast > infantry > heavy > boss by speed, and boss has the most HP", () => {
+  it("order as fast > infantry > heavy > boss > titan by speed, and the titan has the most HP", () => {
     expect(ENEMY_SPECS.fast.speed).toBeGreaterThan(ENEMY_SPECS.infantry.speed);
     expect(ENEMY_SPECS.infantry.speed).toBeGreaterThan(ENEMY_SPECS.heavy.speed);
     expect(ENEMY_SPECS.heavy.speed).toBeGreaterThan(ENEMY_SPECS.boss.speed);
+    expect(ENEMY_SPECS.boss.speed).toBeGreaterThan(ENEMY_SPECS.titan.speed);
+    expect(ENEMY_SPECS.titan.maxHp).toBeGreaterThan(ENEMY_SPECS.boss.maxHp * 4);
     expect(ENEMY_SPECS.heavy.maxHp).toBeGreaterThan(ENEMY_SPECS.infantry.maxHp * 5);
     expect(ENEMY_SPECS.boss.maxHp).toBeGreaterThan(ENEMY_SPECS.heavy.maxHp * 5);
     expect(ENEMY_SPECS.fast.maxHp).toBeGreaterThan(0);
   });
 
-  it("every type that reaches the base costs exactly 1 HP", () => {
+  it("every type except the titan costs exactly 1 HP when it reaches the base", () => {
     for (const type of ["infantry", "fast", "heavy", "boss"] as const) {
       const game = new Game();
       spawnAt(game, game.path.length - 0.01, undefined, type);
       step(game, 0.5);
       expect(game.baseHp, type).toBe(9);
+      expect(ENEMY_SPECS[type].baseDamage, type).toBe(1);
     }
+  });
+
+  it("the titan costs 5 HP when it reaches the base, and is removed", () => {
+    const game = new Game();
+    spawnAt(game, game.path.length - 0.01, undefined, "titan");
+    step(game, 0.5);
+    expect(game.baseHp).toBe(5);
+    expect(game.enemies).toHaveLength(0);
+    expect(game.kills).toBe(0);
+    expect(game.money).toBe(200); // no bounty for an enemy that got in
+  });
+
+  it("the titan ends the game when the base has 5 HP or less, and leaves 1 HP at 6", () => {
+    const five = new Game();
+    five.baseHp = 5;
+    spawnAt(five, five.path.length - 0.01, undefined, "titan");
+    step(five, 0.5);
+    expect(five.baseHp).toBe(0);
+    expect(five.status).toBe("lost");
+
+    const six = new Game();
+    six.baseHp = 6;
+    spawnAt(six, six.path.length - 0.01, undefined, "titan");
+    step(six, 0.5);
+    expect(six.baseHp).toBe(1);
+    expect(six.status).toBe("playing");
   });
 });
 

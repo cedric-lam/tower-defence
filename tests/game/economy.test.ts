@@ -11,9 +11,10 @@ describe("bounty", () => {
     expect(ENEMY_SPECS.fast.bounty).toBe(3);
     expect(ENEMY_SPECS.heavy.bounty).toBe(15);
     expect(ENEMY_SPECS.boss.bounty).toBe(250);
+    expect(ENEMY_SPECS.titan.bounty).toBe(400);
   });
 
-  it.each<EnemyTypeId>(["infantry", "fast", "heavy", "boss"])("pays the %s bounty once on a kill", (type) => {
+  it.each<EnemyTypeId>(["infantry", "fast", "heavy", "boss", "titan"])("pays the %s bounty once on a kill", (type) => {
     const game = new Game();
     game.placeTower("arrow", 4, 2); // $150
     freeze(spawnAt(game, 4, 1, type)); // one hit kills it

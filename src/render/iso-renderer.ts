@@ -221,7 +221,7 @@ export class IsoRenderer {
     const repaired = healed && state.repairsMade > this.previous.repairs;
     const reset = state.kills < this.previous.kills || state.wave < this.previous.wave || (healed && !repaired);
     const repairTaken = state.repairsMade < this.previous.repairs && state.baseHp < this.previous.baseHp;
-    const leaks = reset || repairTaken ? 0 : Math.max(0, this.previous.baseHp - state.baseHp);
+    const lostHp = reset || repairTaken ? 0 : Math.max(0, this.previous.baseHp - state.baseHp);
     if (reset) {
       this.particles.clear();
       this.effects.clear();
@@ -237,7 +237,7 @@ export class IsoRenderer {
 
     // The base shows its damage, reacts to what just happened, and the portal flares for new arrivals.
     this.fortress.setHp(state.baseHp, state.baseMaxHp);
-    if (leaks > 0) this.fortress.hit(leaks);
+    if (lostHp > 0) this.fortress.hit(lostHp);
     if (repaired) this.fortress.repaired();
     let arrivals = 0;
     let newest = reset ? 0 : this.newestEnemyId;
@@ -262,7 +262,7 @@ export class IsoRenderer {
       (col, row) => ({ x: this.worldX(col), z: this.worldZ(row) }),
       RANGE_ALL_HEIGHT,
     );
-    this.enemies.update(state.enemies, dt, leaks, reset);
+    this.enemies.update(state.enemies, dt, lostHp, reset);
     this.projectiles.update(state.projectiles, dt, reset, this.fires);
     this.fortress.update(dt);
     this.portal.update(dt);

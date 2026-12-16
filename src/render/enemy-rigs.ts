@@ -321,13 +321,117 @@ function boss(): Rig {
   };
 }
 
+// ---------------------------------------------------------------- Titan
+
+/**
+ * The final boss. Same build as the boss but bigger, in dark steel and gold instead of black and
+ * crimson: a crowned helm with five horns, huge spiked pauldrons, gold ribs, and a cold white-blue
+ * core in the chest that the armour is built around. Nothing about it can be mistaken for the wave 10 boss.
+ */
+function titan(): Rig {
+  const steel = 0x2d3342;
+  const steelLight = 0x4d566b;
+  const steelDark = 0x1d212c;
+  const gold = 0xe0b44c;
+  const goldDark = 0xa57a22;
+  const bone = 0xe9e2d0;
+  const coreColor = 0x7df3ff;
+  const eye = 0xfff2a0;
+
+  const hip = new THREE.Vector3(0, 0.42, 0);
+  const body = new Shape()
+    .add(prim.box(0.46, 0.52, 0.7), steel, { x: 0.03, y: 0.68 }) // torso
+    .add(prim.box(0.1, 0.42, 0.58), steelLight, { x: 0.26, y: 0.7 }) // breastplate
+    .add(prim.box(0.11, 0.06, 0.6), gold, { x: 0.27, y: 0.5 }) // gold ribs
+    .add(prim.box(0.11, 0.06, 0.6), gold, { x: 0.27, y: 0.92 })
+    .add(prim.box(0.11, 0.42, 0.06), gold, { x: 0.27, y: 0.7, z: 0.3 })
+    .add(prim.box(0.11, 0.42, 0.06), gold, { x: 0.27, y: 0.7, z: -0.3 })
+    .add(prim.box(0.5, 0.12, 0.72), steelDark, { x: 0.03, y: 0.4 }) // belt
+    .add(prim.box(0.12, 0.14, 0.14), gold, { x: 0.27, y: 0.4 }) // buckle
+    .add(prim.sphere(0.25, 6, 4), steelLight, { y: 1.0, z: 0.46, sy: 0.75 }) // pauldrons
+    .add(prim.sphere(0.25, 6, 4), steelLight, { y: 1.0, z: -0.46, sy: 0.75 })
+    .add(prim.cyl(0.27, 0.27, 0.05, 6), gold, { y: 0.9, z: 0.46 }) // pauldron rims
+    .add(prim.cyl(0.27, 0.27, 0.05, 6), gold, { y: 0.9, z: -0.46 })
+    .add(prim.cone(0.07, 0.34, 4), gold, { x: 0.02, y: 1.25, z: 0.46 }) // pauldron spikes
+    .add(prim.cone(0.06, 0.28, 4), gold, { x: 0.02, y: 1.18, z: 0.64, rx: 0.9 })
+    .add(prim.cone(0.07, 0.34, 4), gold, { x: 0.02, y: 1.25, z: -0.46 })
+    .add(prim.cone(0.06, 0.28, 4), gold, { x: 0.02, y: 1.18, z: -0.64, rx: -0.9 })
+    .add(prim.cone(0.055, 0.2, 4), goldDark, { x: -0.27, y: 0.95, rz: 1.25 }) // back spikes
+    .add(prim.cone(0.055, 0.2, 4), goldDark, { x: -0.29, y: 0.78, rz: 1.25 })
+    .add(prim.cone(0.055, 0.2, 4), goldDark, { x: -0.29, y: 0.61, rz: 1.25 })
+    .add(prim.box(0.3, 0.26, 0.32), steelLight, { x: 0.15, y: 1.2 }) // helm
+    .add(prim.box(0.1, 0.07, 0.34), steelDark, { x: 0.3, y: 1.15 }) // visor
+    .add(prim.cyl(0.18, 0.2, 0.07, 6), gold, { x: 0.15, y: 1.36 }) // crown band
+    .add(prim.cone(0.045, 0.26, 4), gold, { x: 0.15, y: 1.54, z: 0 }) // crown spikes
+    .add(prim.cone(0.04, 0.2, 4), gold, { x: 0.15, y: 1.5, z: 0.12 })
+    .add(prim.cone(0.04, 0.2, 4), gold, { x: 0.15, y: 1.5, z: -0.12 })
+    .add(prim.cone(0.035, 0.15, 4), gold, { x: 0.15, y: 1.46, z: 0.21 })
+    .add(prim.cone(0.035, 0.15, 4), gold, { x: 0.15, y: 1.46, z: -0.21 })
+    .add(prim.cone(0.07, 0.5, 5), bone, { x: 0.02, y: 1.5, z: 0.22, rx: 0.65, rz: 0.35 }) // horns
+    .add(prim.cone(0.07, 0.5, 5), bone, { x: 0.02, y: 1.5, z: -0.22, rx: -0.65, rz: 0.35 })
+    .rotateAbout(hip, "z", -0.12)
+    .build();
+
+  // The core, eyes and the crown jewel glow. They are a separate part, so they never take the frost tint.
+  const glowing = new Shape()
+    .add(prim.sphere(0.04, 6, 4), eye, { x: 0.32, y: 1.18, z: 0.09 })
+    .add(prim.sphere(0.04, 6, 4), eye, { x: 0.32, y: 1.18, z: -0.09 })
+    .add(prim.octa(0.1), coreColor, { x: 0.3, y: 0.7, sx: 0.55, sy: 1.5 }) // chest core
+    .add(prim.octa(0.05), coreColor, { x: 0.3, y: 0.7, z: 0.2, sx: 0.5, sy: 1.2 })
+    .add(prim.octa(0.05), coreColor, { x: 0.3, y: 0.7, z: -0.2, sx: 0.5, sy: 1.2 })
+    .add(prim.octa(0.055), coreColor, { x: 0.25, y: 1.4, sy: 1.3 }) // crown jewel
+    .rotateAbout(hip, "z", -0.12)
+    .build();
+
+  const leg = new Shape()
+    .add(prim.box(0.23, 0.38, 0.23), steel, { y: -0.19 })
+    .add(prim.box(0.12, 0.14, 0.25), steelLight, { x: 0.13, y: -0.12 }) // knee plate
+    .add(prim.box(0.12, 0.05, 0.27), gold, { x: 0.13, y: -0.04 })
+    .add(prim.box(0.34, 0.09, 0.3), steelDark, { x: 0.07, y: -0.34 })
+    .add(prim.cone(0.04, 0.12, 4), gold, { x: 0.25, y: -0.34, z: 0.09, rz: -1.57 }) // toe spikes
+    .add(prim.cone(0.04, 0.12, 4), gold, { x: 0.25, y: -0.34, z: -0.09, rz: -1.57 })
+    .build();
+
+  const arm = new Shape()
+    .add(prim.box(0.19, 0.34, 0.19), steel, { y: -0.17 })
+    .add(prim.box(0.23, 0.34, 0.23), steelLight, { y: -0.5 }) // vambrace
+    .add(prim.box(0.25, 0.05, 0.25), gold, { y: -0.35 })
+    .add(prim.box(0.26, 0.2, 0.26), steelDark, { x: 0.03, y: -0.74 }) // gauntlet
+    .add(prim.cone(0.045, 0.14, 4), gold, { x: 0.1, y: -0.8, z: 0.08, rz: -0.4 })
+    .add(prim.cone(0.045, 0.14, 4), gold, { x: 0.1, y: -0.8, z: -0.08, rz: -0.4 })
+    .add(prim.cone(0.05, 0.16, 4), gold, { x: -0.12, y: -0.34, rz: 1.3 }) // elbow spike
+    .build();
+
+  const hipPoint = (z: number): [number, number, number] => [0, 0.42, z];
+
+  return {
+    parts: [
+      part(body, [0, 0, 0], "body"),
+      part(glowing, [0, 0, 0], "body", 0, true),
+      part(leg, hipPoint(0.2), "legA"),
+      part(leg, hipPoint(-0.2), "legB"),
+      part(arm, [0, 1.02, 0.5], "armA"),
+      part(arm, [0, 1.02, -0.5], "armB"),
+    ],
+    strideRate: 0.42,
+    legSwing: 0.28,
+    armSwing: 0.3,
+    bob: 0.06,
+    sway: 0.04,
+    pitch: 0,
+    height: 1.85,
+  };
+}
+
 const cache = new Map<EnemyTypeId, Rig>();
+
+const RIG_BUILDERS: Record<EnemyTypeId, () => Rig> = { infantry, fast, heavy, boss, titan };
 
 /** The rig for an enemy type. Built once, then shared by every enemy of that type. */
 export function rigFor(type: EnemyTypeId): Rig {
   let rig = cache.get(type);
   if (!rig) {
-    rig = type === "infantry" ? infantry() : type === "fast" ? fast() : type === "heavy" ? heavy() : boss();
+    rig = RIG_BUILDERS[type]();
     cache.set(type, rig);
   }
   return rig;

@@ -1,5 +1,4 @@
 import {
-  BASE_DAMAGE_PER_ENEMY,
   BASE_MAX_HP,
   GRID_COLS,
   GRID_ROWS,
@@ -135,6 +134,8 @@ export type RepairResult =
 export interface WavePreview {
   /** The wave number the Start wave button will launch. */
   readonly wave: number;
+  /** True when this is the last wave, the one that wins the game if the base survives it. */
+  readonly isFinal: boolean;
   readonly total: number;
   readonly counts: readonly EnemyCount[];
 }
@@ -267,7 +268,7 @@ export class Game {
   get nextWavePreview(): WavePreview | null {
     if (this.isOver || this.wave >= this.totalWaves) return null;
     const summary = summarizeWave(WAVES[this.wave]);
-    return { wave: this.wave + 1, total: summary.total, counts: summary.counts };
+    return { wave: this.wave + 1, isFinal: this.wave + 1 === this.totalWaves, total: summary.total, counts: summary.counts };
   }
 
   /** Start the next wave. Returns false when a wave is running or the game is over. */
@@ -642,7 +643,7 @@ export class Game {
       const event = this.spawnQueue.shift() as SpawnEvent;
       // Start the enemy where it would be had it spawned at its exact time inside this slice.
       const head = (this.waveTime - event.time) * ENEMY_SPECS[event.type].speed;
-      this.addEnemy(event.type, head);
+      this.addEnemy(event.type, head, event.hpScale);
     }
   }
 
@@ -658,15 +659,16 @@ export class Game {
 
   // ---- Enemies ----
 
-  private addEnemy(type: EnemyTypeId, distance: number): void {
+  private addEnemy(type: EnemyTypeId, distance: number, hpScale = 1): void {
     const spec = ENEMY_SPECS[type];
+    const maxHp = Math.round(spec.maxHp * hpScale);
     this.enemies.push({
       id: this.nextEnemyId++,
       type,
       distance,
       position: this.path.positionAt(distance),
-      hp: spec.maxHp,
-      maxHp: spec.maxHp,
+      hp: maxHp,
+      maxHp,
       slowRemaining: 0,
       slowMultiplier: 1,
     });
@@ -679,7 +681,7 @@ export class Game {
       enemy.distance += speed * dt;
       enemy.slowRemaining = Math.max(0, enemy.slowRemaining - dt);
       if (enemy.distance >= this.path.length) {
-        this.damageBase(BASE_DAMAGE_PER_ENEMY);
+        this.damageBase(ENEMY_SPECS[enemy.type].baseDamage);
       } else {
         enemy.position = this.path.positionAt(enemy.distance);
         survivors.push(enemy);

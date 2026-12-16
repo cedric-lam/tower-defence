@@ -11,11 +11,11 @@ export const BASE_DAMAGE_PER_ENEMY = 1;
 
 export const STARTING_MONEY = 200;
 
-/** Enemy speed in tiles per second. */
-export const ENEMY_SPEED = 1.5;
-export const ENEMY_MAX_HP = 10;
-/** Dollars paid when tower damage kills an enemy. */
-export const ENEMY_BOUNTY = 20;
+/** Dollars paid when a wave ends with the base still standing. */
+export const WAVE_CLEAR_BONUS = 50;
+
+/** Longest simulation slice in seconds. Larger frames (or x2 speed) are split into slices this size or less. */
+export const MAX_STEP = 1 / 30;
 
 /**
  * The one fixed path. Consecutive waypoints share a row or a column.

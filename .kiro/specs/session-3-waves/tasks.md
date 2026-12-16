@@ -1,0 +1,55 @@
+# Session 3: Waves, upgrades, sell and balance - Tasks
+
+- [x] 1. Steering and spec
+  - [x] 1.1 Update `product.md`, `structure.md`
+  - [x] 1.2 Write requirements, design, tasks
+- [x] 2. Balance study (before writing the UI)
+  - [x] 2.1 Measure the Session 2 balance with bots (cannon-only won 41 of 43 games)
+  - [x] 2.2 Search for stats where arrow + ice and cannon-only both lose, and a mix wins
+  - [x] 2.3 Make cannon shells ballistic, so fast enemies can outrun them
+  - [x] 2.4 Find a leak-free suggested plan with a fixed budget per wave
+- [x] 3. Game logic (`src/game`)
+  - [x] 3.1 `enemies.ts`: four types with HP, speed, bounty
+  - [x] 3.2 `waves.ts`: 10 waves as grouped data, `spawnSchedule`
+  - [x] 3.3 `towers.ts`: 3 levels per tower, `upgradeCost`, `sellValue`
+  - [x] 3.4 `game.ts`: waves, win and lose, upgrade, sell, pause, speed with fixed slices, damage accounting
+  - _Requirements: R1 to R6, R9.1_
+- [x] 4. Tests (`tests/game`)
+  - [x] 4.1 Wave composition and running waves (`waves.test.ts`)
+  - [x] 4.2 Upgrade and sell arithmetic (`upgrades.test.ts`)
+  - [x] 4.3 Win, lose, pause, speed (`waves.test.ts`, `controls.test.ts`)
+  - [x] 4.4 Money over real waves (`economy.test.ts`)
+  - [x] 4.5 Balance checks, including the boss (`balance.test.ts`)
+  - [x] 4.6 Mutation check: breaking balance on purpose fails the right tests
+  - _Requirements: R7, R9.3_
+- [x] 5. Rendering (`src/render`)
+  - [x] 5.1 Enemy types by colour and size, boss horns
+  - [x] 5.2 Tower level size and gold markers
+  - [x] 5.3 `TileMarker` for hover and selection
+- [x] 6. UI (`src/ui`)
+  - [x] 6.1 Wave line, damage dealt, start wave, pause, x1, x2
+  - [x] 6.2 Selected tower panel with upgrade and sell
+  - [x] 6.3 Win and lose banner with Play again
+- [x] 7. Verify
+  - [x] 7.1 `npm run build` and `npm test` pass
+  - [x] 7.2 Purity grep on `src/game` finds nothing
+  - [x] 7.3 Full game played in a browser with real clicks: every budget matched, boss killed, VICTORY at $746
+  - [x] 7.4 Defeat and Play again checked in the browser
+  - [ ] 7.5 User plays it in a real browser, then merges the PR
+- [x] 8. UX improvements after the first playtest
+  - [x] 8.1 Floating tile label, replacing the corner line
+  - [x] 8.2 Deselect after upgrade and sale; Esc and click-away clear the selection
+  - [x] 8.3 Undo in `Game` with wave and test-enemy locks, 28 new tests, mutation-checked
+  - [x] 8.4 Cannon barrel tracks its target (`tower.aim`, pivot in the renderer)
+  - [x] 8.5 Ranges toggle (`RangeOverlay`)
+  - [x] 8.6 Checked each one in the browser
+  - _Requirements: R10_
+- [x] 9. Next-wave preview and moving towers
+  - [x] 9.1 `summarizeWave` and `game.nextWavePreview`, from the spawn schedule
+  - [x] 9.2 Preview box under Start wave, with colour dots
+  - [x] 9.3 `moveTower`, `checkMove`, `moveFee`, lock, and move recorded in undo
+  - [x] 9.4 Move button, move mode, hover feedback with the fee, moved tower redrawn
+  - [x] 9.5 Tests: preview accuracy (10), move fee, refusal, lock and undo arithmetic (41), mutation-checked
+  - [x] 9.6 Checked in the browser with real clicks
+  - [x] 9.7 Fixed a wrong figure in the verification steps ($173, not $145) and tied it to a test
+  - _Requirements: R11_

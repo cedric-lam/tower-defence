@@ -1,8 +1,15 @@
 import * as THREE from "three";
 import type { Grid } from "../game/grid";
 import { isSlowed, type Enemy, type Projectile, type Tower } from "../game/game";
-import type { TowerTypeId } from "../game/towers";
+import type { EnemyTypeId } from "../game/enemies";
+import { towerStats, type TowerTypeId } from "../game/towers";
+import { RangeOverlay } from "./range-overlay";
+import { TileMarker } from "./tile-marker";
 import {
+  BARREL_ELEVATION,
+  BARREL_LENGTH,
+  BARREL_PIVOT_HEIGHT,
+  BARREL_TURN_SPEED,
   BASE_KEEP_HEIGHT,
   BASE_KEEP_SIZE,
   BASE_ROOF_HEIGHT,
@@ -14,23 +21,26 @@ import {
   COLORS,
   ENEMY_BODY_SIZE,
   ENEMY_HEAD_RADIUS,
+  ENEMY_STYLES,
   GROUND_HEIGHT,
-  HOVER_HEIGHT,
-  HOVER_OPACITY,
   HP_BAR_HEIGHT,
   HP_BAR_LOW_FRACTION,
   HP_BAR_WIDTH,
   HP_BAR_Y,
   PATH_HEIGHT,
   PROJECTILE_HEIGHT,
+  RANGE_ALL_HEIGHT,
   PROJECTILE_RADIUS,
-  RANGE_DISC_OPACITY,
-  RANGE_RING_OPACITY,
   SCENE_MAX_HEIGHT,
+  SELECTION_COLOR,
   SHADOW_MAP_SIZE,
   START_MARKER_HEIGHT,
   SUN_POSITION,
   TILE_SIZE,
+  TOWER_LEVEL_SCALE_STEP,
+  TOWER_PIP_COLOR,
+  TOWER_PIP_HEIGHT,
+  TOWER_PIP_RADIUS,
 } from "./config";
 
 /** The part of game state the renderer is allowed to read. */
@@ -50,15 +60,36 @@ export interface HoverState {
   readonly range: number;
 }
 
+/** The placed tower the player has selected. */
+export interface SelectionState {
+  readonly col: number;
+  readonly row: number;
+  readonly range: number;
+}
+
 export interface TileRef {
   readonly col: number;
   readonly row: number;
 }
 
 interface EnemyView {
+  readonly type: EnemyTypeId;
   readonly group: THREE.Group;
   readonly body: THREE.Mesh;
   readonly barFill: THREE.Mesh;
+}
+
+interface TowerView {
+  readonly group: THREE.Group;
+  readonly pips: THREE.Group;
+  /** Cannon only: the part that turns to face the target. */
+  readonly barrel: THREE.Group | null;
+  /** The tile this view is drawn on. It follows the tower when the tower is moved. */
+  col: number;
+  row: number;
+  level: number;
+  /** Where the barrel points now, in radians around the vertical axis. */
+  yaw: number;
 }
 
 export class IsoRenderer {
@@ -66,12 +97,15 @@ export class IsoRenderer {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   private readonly resizeObserver: ResizeObserver;
+  private readonly rangeOverlay: RangeOverlay;
+  private showAllRanges = false;
+  private lastRender = performance.now();
 
   /** Everything the pointer can hit: tiles, base, towers. Each carries `userData.tile`. */
   private readonly pickRoot = new THREE.Group();
   private readonly raycaster = new THREE.Raycaster();
 
-  private readonly towerViews = new Map<number, THREE.Group>();
+  private readonly towerViews = new Map<number, TowerView>();
   private readonly enemyViews = new Map<number, EnemyView>();
   private readonly projectileViews = new Map<number, THREE.Mesh>();
 
@@ -81,11 +115,27 @@ export class IsoRenderer {
     ENEMY_BODY_SIZE,
   );
   private readonly enemyHeadGeometry = new THREE.SphereGeometry(ENEMY_HEAD_RADIUS, 16, 12);
-  private readonly enemyBodyMaterial = new THREE.MeshStandardMaterial({ color: COLORS.enemyBody });
+  private readonly enemyBodyMaterials = Object.fromEntries(
+    (Object.keys(ENEMY_STYLES) as EnemyTypeId[]).map((type) => [
+      type,
+      new THREE.MeshStandardMaterial({ color: ENEMY_STYLES[type].body }),
+    ]),
+  ) as Record<EnemyTypeId, THREE.MeshStandardMaterial>;
+  private readonly enemyHeadMaterials = Object.fromEntries(
+    (Object.keys(ENEMY_STYLES) as EnemyTypeId[]).map((type) => [
+      type,
+      new THREE.MeshStandardMaterial({ color: ENEMY_STYLES[type].head }),
+    ]),
+  ) as Record<EnemyTypeId, THREE.MeshStandardMaterial>;
   private readonly enemySlowedMaterial = new THREE.MeshStandardMaterial({
     color: COLORS.enemySlowed,
   });
-  private readonly enemyHeadMaterial = new THREE.MeshStandardMaterial({ color: COLORS.enemyHead });
+  private readonly pipGeometry = new THREE.SphereGeometry(TOWER_PIP_RADIUS, 10, 8);
+  private readonly pipMaterial = new THREE.MeshStandardMaterial({
+    color: TOWER_PIP_COLOR,
+    emissive: TOWER_PIP_COLOR,
+    emissiveIntensity: 0.5,
+  });
 
   private readonly barBackGeometry = new THREE.BoxGeometry(HP_BAR_WIDTH, HP_BAR_HEIGHT, 0.02);
   private readonly barFillGeometry = new THREE.BoxGeometry(HP_BAR_WIDTH, HP_BAR_HEIGHT * 0.7, 0.02);
@@ -112,9 +162,8 @@ export class IsoRenderer {
     cannon: new THREE.MeshStandardMaterial({ color: COLORS.cannonProjectile }),
   };
 
-  private readonly hoverTile: THREE.Mesh;
-  private readonly hoverRing: THREE.Mesh;
-  private readonly hoverDisc: THREE.Mesh;
+  private readonly hoverMarker: TileMarker;
+  private readonly selectionMarker: TileMarker;
 
   constructor(
     private readonly container: HTMLElement,
@@ -131,29 +180,9 @@ export class IsoRenderer {
     this.buildLights();
     this.buildMap();
 
-    const hoverMaterial = (opacity: number): THREE.MeshBasicMaterial =>
-      new THREE.MeshBasicMaterial({
-        color: COLORS.hoverValid,
-        transparent: true,
-        opacity,
-        depthWrite: false,
-      });
-    this.hoverTile = new THREE.Mesh(
-      new THREE.BoxGeometry(TILE_SIZE, HOVER_HEIGHT, TILE_SIZE),
-      hoverMaterial(HOVER_OPACITY),
-    );
-    this.hoverRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.97, 1, 64),
-      hoverMaterial(RANGE_RING_OPACITY),
-    );
-    this.hoverDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 64), hoverMaterial(RANGE_DISC_OPACITY));
-    this.hoverRing.rotation.x = -Math.PI / 2;
-    this.hoverDisc.rotation.x = -Math.PI / 2;
-    for (const mesh of [this.hoverTile, this.hoverRing, this.hoverDisc]) {
-      mesh.visible = false;
-      mesh.renderOrder = 10;
-      this.scene.add(mesh);
-    }
+    this.rangeOverlay = new RangeOverlay(this.scene);
+    this.hoverMarker = new TileMarker(this.scene, 11);
+    this.selectionMarker = new TileMarker(this.scene, 10);
 
     this.resize();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -162,7 +191,23 @@ export class IsoRenderer {
 
   /** Draw one frame from the current game state. */
   render(state: RenderState): void {
-    this.syncTowers(state.towers);
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this.lastRender) / 1000);
+    this.lastRender = now;
+
+    this.syncTowers(state.towers, dt);
+    this.rangeOverlay.update(
+      this.showAllRanges,
+      state.towers.map((t) => ({
+        id: t.id,
+        type: t.type,
+        col: t.col,
+        row: t.row,
+        range: towerStats(t.type, t.level).range,
+      })),
+      (col, row) => ({ x: this.worldX(col), z: this.worldZ(row) }),
+      RANGE_ALL_HEIGHT,
+    );
     this.syncEnemies(state.enemies);
     this.syncProjectiles(state.projectiles);
     this.renderer.render(this.scene, this.camera);
@@ -189,10 +234,16 @@ export class IsoRenderer {
     return null;
   }
 
-  /** Screen position (client coordinates) of the top-centre of a tile. Used for input checks. */
-  tileScreenPosition(col: number, row: number): { x: number; y: number } {
-    const top = this.grid.tileAt(col, row) === "path" ? PATH_HEIGHT : GROUND_HEIGHT;
-    const p = new THREE.Vector3(this.worldX(col), top, this.worldZ(row)).project(this.camera);
+  /**
+   * Screen position (client coordinates) of the top-centre of a tile, optionally `lift` world units
+   * higher. Used for input checks and for the floating tile label.
+   */
+  tileScreenPosition(col: number, row: number, lift = 0): { x: number; y: number } {
+    const p = new THREE.Vector3(
+      this.worldX(col),
+      this.tileTop(col, row) + lift,
+      this.worldZ(row),
+    ).project(this.camera);
     const rect = this.renderer.domElement.getBoundingClientRect();
     return {
       x: rect.left + ((p.x + 1) / 2) * rect.width,
@@ -202,25 +253,43 @@ export class IsoRenderer {
 
   /** Show or hide the placement preview for the tile under the pointer. */
   setHover(hover: HoverState | null): void {
-    const meshes = [this.hoverTile, this.hoverRing, this.hoverDisc];
     if (!hover) {
-      for (const mesh of meshes) mesh.visible = false;
+      this.hoverMarker.hide();
       return;
     }
-    const color = hover.valid ? COLORS.hoverValid : COLORS.hoverInvalid;
-    const top = this.grid.tileAt(hover.col, hover.row) === "path" ? PATH_HEIGHT : GROUND_HEIGHT;
-    const x = this.worldX(hover.col);
-    const z = this.worldZ(hover.row);
+    this.hoverMarker.show({
+      x: this.worldX(hover.col),
+      z: this.worldZ(hover.row),
+      top: this.tileTop(hover.col, hover.row),
+      rangeHeight: GROUND_HEIGHT + 0.03,
+      range: hover.range,
+      color: hover.valid ? COLORS.hoverValid : COLORS.hoverInvalid,
+    });
+  }
 
-    this.hoverTile.position.set(x, top + HOVER_HEIGHT / 2, z);
-    for (const mesh of [this.hoverRing, this.hoverDisc]) {
-      mesh.position.set(x, GROUND_HEIGHT + 0.03, z);
-      mesh.scale.set(hover.range, hover.range, 1);
+  /** Show or hide the range of the placed tower the player has selected. */
+  setSelection(selection: SelectionState | null): void {
+    if (!selection) {
+      this.selectionMarker.hide();
+      return;
     }
-    for (const mesh of meshes) {
-      (mesh.material as THREE.MeshBasicMaterial).color.setHex(color);
-      mesh.visible = true;
-    }
+    this.selectionMarker.show({
+      x: this.worldX(selection.col),
+      z: this.worldZ(selection.row),
+      top: this.tileTop(selection.col, selection.row),
+      rangeHeight: GROUND_HEIGHT + 0.025,
+      range: selection.range,
+      color: SELECTION_COLOR,
+    });
+  }
+
+  /** Show every tower's range at once, to plan around blind spots. */
+  setShowAllRanges(show: boolean): void {
+    this.showAllRanges = show;
+  }
+
+  private tileTop(col: number, row: number): number {
+    return this.grid.tileAt(col, row) === "path" ? PATH_HEIGHT : GROUND_HEIGHT;
   }
 
   // ---- Coordinate mapping: the only place grid units become world units. ----
@@ -343,8 +412,9 @@ export class IsoRenderer {
 
   // ---- Towers ----
 
-  private createTowerMesh(type: TowerTypeId): THREE.Group {
+  private createTowerMesh(type: TowerTypeId): { group: THREE.Group; barrel: THREE.Group | null } {
     const group = new THREE.Group();
+    let barrelPivot: THREE.Group | null = null;
     const add = (mesh: THREE.Mesh): void => {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -387,32 +457,91 @@ export class IsoRenderer {
         new THREE.MeshStandardMaterial({ color: COLORS.cannonTowerBase }),
       );
       base.position.y = 0.16;
+      // The barrel hangs off a pivot that turns around the vertical axis. Forward is the pivot's +x.
+      const barrelGeometry = new THREE.CylinderGeometry(0.13, 0.17, BARREL_LENGTH, 12);
+      barrelGeometry.translate(0, BARREL_LENGTH / 2, 0); // one end sits on the pivot
       const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.13, 0.17, 0.6, 12),
+        barrelGeometry,
         new THREE.MeshStandardMaterial({ color: COLORS.cannonTowerBarrel }),
       );
-      barrel.rotation.set(0, Math.PI / 4, Math.PI / 2.6);
-      barrel.position.set(0.1, 0.46, 0.1);
+      barrel.rotation.z = BARREL_ELEVATION - Math.PI / 2; // lay it along +x, raised a little
+      barrel.castShadow = true;
+      barrel.receiveShadow = true;
+      barrelPivot = new THREE.Group();
+      barrelPivot.position.y = BARREL_PIVOT_HEIGHT;
+      barrelPivot.add(barrel);
       add(base);
-      add(barrel);
+      group.add(barrelPivot);
     }
-    return group;
+    return { group, barrel: barrelPivot };
   }
 
-  private syncTowers(towers: readonly Tower[]): void {
+  private createTowerView(tower: Tower): TowerView {
+    const { group, barrel } = this.createTowerMesh(tower.type);
+    group.position.set(this.worldX(tower.col), GROUND_HEIGHT, this.worldZ(tower.row));
+    this.tagTile(group, tower.col, tower.row);
+    const pips = new THREE.Group();
+    // The marker sits above the model, so it keeps its size however much the tower grows.
+    pips.position.y = TOWER_PIP_HEIGHT;
+    group.add(pips);
+    return { group, pips, barrel, col: tower.col, row: tower.row, level: 0, yaw: 0 };
+  }
+
+  private applyTowerLevel(view: TowerView, level: number): void {
+    view.level = level;
+    const scale = 1 + TOWER_LEVEL_SCALE_STEP * (level - 1);
+    for (const child of view.group.children) {
+      if (child !== view.pips) child.scale.setScalar(scale);
+    }
+    view.pips.clear();
+    const markers = level - 1;
+    for (let i = 0; i < markers; i++) {
+      const pip = new THREE.Mesh(this.pipGeometry, this.pipMaterial);
+      pip.position.x = (i - (markers - 1) / 2) * TOWER_PIP_RADIUS * 3;
+      pip.castShadow = true;
+      view.pips.add(pip);
+    }
+  }
+
+  /**
+   * Turn a cannon barrel toward the tower's target. The grid's x and y become world x and z, and
+   * a turn of `yaw` around the vertical axis points the pivot's +x at (cos yaw, -sin yaw) in (x, z).
+   * It turns by the shortest way, at a limited speed, and holds its last direction when idle.
+   */
+  private aimBarrel(view: TowerView, tower: Tower, dt: number): void {
+    if (!view.barrel || !tower.aim) return;
+    const wanted = Math.atan2(-(tower.aim.y - tower.row), tower.aim.x - tower.col);
+    let delta = wanted - view.yaw;
+    delta = Math.atan2(Math.sin(delta), Math.cos(delta)); // shortest way round, in [-pi, pi]
+    const maxTurn = BARREL_TURN_SPEED * dt;
+    const turned = view.yaw + Math.max(-maxTurn, Math.min(maxTurn, delta));
+    view.yaw = Math.atan2(Math.sin(turned), Math.cos(turned)); // keep it in [-pi, pi]
+    view.barrel.rotation.y = view.yaw;
+  }
+
+  private syncTowers(towers: readonly Tower[], dt: number): void {
     const live = new Set<number>();
     for (const tower of towers) {
       live.add(tower.id);
-      if (this.towerViews.has(tower.id)) continue;
-      const view = this.createTowerMesh(tower.type);
-      view.position.set(this.worldX(tower.col), GROUND_HEIGHT, this.worldZ(tower.row));
-      this.tagTile(view, tower.col, tower.row);
-      this.towerViews.set(tower.id, view);
-      this.pickRoot.add(view);
+      let view = this.towerViews.get(tower.id);
+      if (!view) {
+        view = this.createTowerView(tower);
+        this.towerViews.set(tower.id, view);
+        this.pickRoot.add(view.group);
+      }
+      if (view.col !== tower.col || view.row !== tower.row) {
+        // The tower was moved (or a move was undone): carry its model and its click target along.
+        view.col = tower.col;
+        view.row = tower.row;
+        view.group.position.set(this.worldX(tower.col), GROUND_HEIGHT, this.worldZ(tower.row));
+        this.tagTile(view.group, tower.col, tower.row);
+      }
+      if (view.level !== tower.level) this.applyTowerLevel(view, tower.level);
+      this.aimBarrel(view, tower, dt);
     }
     for (const [id, view] of this.towerViews) {
       if (!live.has(id)) {
-        this.pickRoot.remove(view);
+        this.pickRoot.remove(view.group);
         this.towerViews.delete(id);
       }
     }
@@ -420,14 +549,26 @@ export class IsoRenderer {
 
   // ---- Enemies ----
 
-  private createEnemyView(): EnemyView {
+  private createEnemyView(type: EnemyTypeId): EnemyView {
+    const style = ENEMY_STYLES[type];
     const group = new THREE.Group();
-    const body = new THREE.Mesh(this.enemyBodyGeometry, this.enemyBodyMaterial);
+    const body = new THREE.Mesh(this.enemyBodyGeometry, this.enemyBodyMaterials[type]);
     body.position.y = ENEMY_BODY_SIZE / 2;
     body.castShadow = true;
-    const head = new THREE.Mesh(this.enemyHeadGeometry, this.enemyHeadMaterial);
+    const head = new THREE.Mesh(this.enemyHeadGeometry, this.enemyHeadMaterials[type]);
     head.position.y = ENEMY_BODY_SIZE + ENEMY_HEAD_RADIUS * 0.7;
     head.castShadow = true;
+    group.add(body, head);
+
+    if (type === "boss") {
+      for (const side of [-1, 1]) {
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 8), this.enemyHeadMaterials.boss);
+        horn.position.set(side * 0.11, ENEMY_BODY_SIZE + ENEMY_HEAD_RADIUS * 1.5, 0);
+        horn.rotation.z = -side * 0.35;
+        horn.castShadow = true;
+        group.add(horn);
+      }
+    }
 
     // The bar is turned 45 degrees so its long side runs across the screen.
     const bar = new THREE.Group();
@@ -437,9 +578,10 @@ export class IsoRenderer {
     const barFill = new THREE.Mesh(this.barFillGeometry, this.barFillMaterial);
     barFill.position.z = 0.015;
     bar.add(back, barFill);
+    group.add(bar);
 
-    group.add(body, head, bar);
-    return { group, body, barFill };
+    group.scale.setScalar(style.scale);
+    return { type, group, body, barFill };
   }
 
   private syncEnemies(enemies: readonly Enemy[]): void {
@@ -448,7 +590,7 @@ export class IsoRenderer {
       live.add(enemy.id);
       let view = this.enemyViews.get(enemy.id);
       if (!view) {
-        view = this.createEnemyView();
+        view = this.createEnemyView(enemy.type);
         this.enemyViews.set(enemy.id, view);
         this.scene.add(view.group);
       }
@@ -457,7 +599,9 @@ export class IsoRenderer {
         PATH_HEIGHT,
         this.worldZ(enemy.position.y),
       );
-      view.body.material = isSlowed(enemy) ? this.enemySlowedMaterial : this.enemyBodyMaterial;
+      view.body.material = isSlowed(enemy)
+        ? this.enemySlowedMaterial
+        : this.enemyBodyMaterials[view.type];
 
       const fraction = Math.min(1, Math.max(0, enemy.hp / enemy.maxHp));
       view.barFill.scale.x = Math.max(fraction, 0.001);

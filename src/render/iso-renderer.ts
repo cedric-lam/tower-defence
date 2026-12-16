@@ -84,6 +84,9 @@ interface TowerView {
   readonly pips: THREE.Group;
   /** Cannon only: the part that turns to face the target. */
   readonly barrel: THREE.Group | null;
+  /** The tile this view is drawn on. It follows the tower when the tower is moved. */
+  col: number;
+  row: number;
   level: number;
   /** Where the barrel points now, in radians around the vertical axis. */
   yaw: number;
@@ -481,7 +484,7 @@ export class IsoRenderer {
     // The marker sits above the model, so it keeps its size however much the tower grows.
     pips.position.y = TOWER_PIP_HEIGHT;
     group.add(pips);
-    return { group, pips, barrel, level: 0, yaw: 0 };
+    return { group, pips, barrel, col: tower.col, row: tower.row, level: 0, yaw: 0 };
   }
 
   private applyTowerLevel(view: TowerView, level: number): void {
@@ -525,6 +528,13 @@ export class IsoRenderer {
         view = this.createTowerView(tower);
         this.towerViews.set(tower.id, view);
         this.pickRoot.add(view.group);
+      }
+      if (view.col !== tower.col || view.row !== tower.row) {
+        // The tower was moved (or a move was undone): carry its model and its click target along.
+        view.col = tower.col;
+        view.row = tower.row;
+        view.group.position.set(this.worldX(tower.col), GROUND_HEIGHT, this.worldZ(tower.row));
+        this.tagTile(view.group, tower.col, tower.row);
       }
       if (view.level !== tower.level) this.applyTowerLevel(view, tower.level);
       this.aimBarrel(view, tower, dt);

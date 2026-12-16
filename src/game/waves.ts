@@ -56,3 +56,28 @@ export function spawnSchedule(wave: WaveDef): SpawnEvent[] {
   // Array.prototype.sort is stable, so equal times keep group order.
   return events.sort((a, b) => a.time - b.time);
 }
+
+/** How many enemies of one type a wave sends. */
+export interface EnemyCount {
+  readonly type: EnemyTypeId;
+  readonly count: number;
+}
+
+export interface WaveSummary {
+  readonly total: number;
+  /** One entry per type, in the order the types first appear in the wave. */
+  readonly counts: readonly EnemyCount[];
+}
+
+/**
+ * What a wave will send, worked out from its spawn schedule, which is the very list the game spawns
+ * from. So the preview cannot disagree with what actually arrives.
+ */
+export function summarizeWave(wave: WaveDef): WaveSummary {
+  const counts = new Map<EnemyTypeId, number>();
+  for (const event of spawnSchedule(wave)) {
+    counts.set(event.type, (counts.get(event.type) ?? 0) + 1);
+  }
+  const list = [...counts].map(([type, count]) => ({ type, count }));
+  return { total: list.reduce((sum, c) => sum + c.count, 0), counts: list };
+}

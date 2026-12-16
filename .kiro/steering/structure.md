@@ -8,7 +8,7 @@ src/
     config.ts      Grid size, base HP, money, wave bonus, time slice, path waypoints
     enemies.ts     Enemy types: HP, speed, bounty
     towers.ts      Tower types, three levels each (price, range, reload, damage, slow, splash), sell value
-    waves.ts       The 10 waves as grouped data, and the spawn schedule
+    waves.ts       The 10 waves as grouped data, the spawn schedule, and the per-wave summary used by the preview
     path.ts        Path validation and distance-to-position lookup
     grid.ts        Tile types derived from the path
     game.ts        Game state, placement, upgrade, sell, waves, win and lose, pause and speed, update(dt)
@@ -31,7 +31,7 @@ tests/
 ## Hard rules
 
 1. **Logic and rendering stay separate.** Files in `src/game/` must not import `three`, touch `document` or `window`, or call `requestAnimationFrame`. Check with: `grep -rE "three|document|window" src/game` (expect no matches).
-2. **One-way data flow.** `main.ts` calls `game.update(dt)`, then passes the game state to the renderer and HUD. Renderer and HUD only read state. User input changes the game only through public `Game` methods (`startWave()`, `spawnEnemy()`, `placeTower()`, `upgradeTower()`, `sellTower()`, `undo()`, `setPaused()`, `setSpeed()`, `reset()`).
+2. **One-way data flow.** `main.ts` calls `game.update(dt)`, then passes the game state to the renderer and HUD. Renderer and HUD only read state. User input changes the game only through public `Game` methods (`startWave()`, `spawnEnemy()`, `placeTower()`, `upgradeTower()`, `moveTower()`, `sellTower()`, `undo()`, `setPaused()`, `setSpeed()`, `reset()`).
 3. **Logic coordinates are grid units.** Convert grid to world coordinates in exactly one place, in the renderer. Picking converts back in the same place.
 4. **The game is driven by `dt` only.** Logic never reads the clock and never uses `Math.random`, so a script can step it deterministically.
 5. **Keep the path in one place.** Waypoints live in `src/game/config.ts`. Tiles, enemy movement and rendering all derive from them.

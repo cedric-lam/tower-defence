@@ -29,12 +29,20 @@ export class BoardInput {
   /** Call once per frame. Money can change while the pointer stands still, so re-check each time. */
   update(): void {
     const type = this.hud.selectedBuildType;
-    this.element.style.cursor = type ? "crosshair" : "default";
+    const moving = this.hud.movingTower;
+    this.element.style.cursor = type || moving ? "crosshair" : "default";
 
     const tile = this.pointer ? this.renderer.pickTile(this.pointer.x, this.pointer.y) : null;
     this.updateLabel(tile);
 
-    if (type && tile) {
+    if (moving && tile) {
+      this.renderer.setHover({
+        col: tile.col,
+        row: tile.row,
+        valid: this.game.checkMove(moving.col, moving.row, tile.col, tile.row) === null,
+        range: towerStats(moving.type, moving.level).range,
+      });
+    } else if (type && tile) {
       this.renderer.setHover({
         col: tile.col,
         row: tile.row,
@@ -61,11 +69,20 @@ export class BoardInput {
     }
     const tower = this.game.towerAt(tile.col, tile.row);
     const anchor = this.renderer.tileScreenPosition(tile.col, tile.row, tower ? LABEL_LIFT_TOWER : 0.1);
+    let kind = this.describeTile(tile);
+    const moving = this.hud.movingTower;
+    if (moving && !(tile.col === moving.col && tile.row === moving.row)) {
+      const fee = this.game.moveFeeFor(moving);
+      kind +=
+        this.game.checkMove(moving.col, moving.row, tile.col, tile.row) === null
+          ? ` · move here for $${fee}`
+          : " · can't move here";
+    }
     this.label.update({
       x: anchor.x,
       y: anchor.y - 10,
       coords: `(${tile.col}, ${tile.row})`,
-      kind: this.describeTile(tile),
+      kind,
     });
   }
 
@@ -81,6 +98,13 @@ export class BoardInput {
   private onClick(event: MouseEvent): void {
     const tile = this.renderer.pickTile(event.clientX, event.clientY);
     const type = this.hud.selectedBuildType;
+    const moving = this.hud.movingTower;
+
+    if (moving) {
+      if (!tile) return;
+      this.hud.reportMove(moving, this.game.moveTower(moving.col, moving.row, tile.col, tile.row));
+      return;
+    }
 
     if (type) {
       if (!tile) return;

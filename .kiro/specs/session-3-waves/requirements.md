@@ -89,6 +89,17 @@ Balance is checked by headless simulation in `tests/game/balance.test.ts`, using
 5. A **Ranges** toggle SHALL draw every tower's range at once, following upgrades and sales.
 6. Undo rules SHALL live in `src/game` and be covered by tests, including the exploit cases.
 
+### R11. Next-wave preview and moving towers
+
+1. Near the Start wave button THE HUD SHALL show the next wave to be launched: its number, how many enemies it sends, and how many of each type (for example `Next: wave 5 · 36 enemies`, `25 fast`, `11 infantry`). It SHALL update as waves start and after Reset, and SHALL be empty once the game is over.
+2. THE preview SHALL be computed from the same wave data and spawn schedule the game spawns from (`summarizeWave(spawnSchedule(...))`), and SHALL NOT be a separate list.
+3. The player SHALL be able to click a placed tower, press **Move**, then click an empty grass tile to relocate it. The destination follows the placement rules: not the path, start tile, base, another tower, or outside the map.
+4. The fee SHALL be 10% of everything spent on the tower (build plus upgrades), rounded to the nearest dollar with .5 rounding up. THE fee SHALL be shown on the Move button, in the move hint, and in the hover label over a destination, before the click that confirms it. A move SHALL be refused, changing nothing, if money is below the fee.
+5. A moved tower SHALL keep its level, its reload timer and its sell value. The fee SHALL NOT count as money invested in the tower.
+6. Moving SHALL only be allowed while no wave is running and no enemy is on the map (the same quiet-map rule as undo), and not after a win or a loss. A move in progress SHALL be cancelled if that stops being true.
+7. A move SHALL be recorded in the undo history. Undoing it SHALL put the tower back on its old tile and refund the fee exactly. The undo history rules (cleared by a wave start or a test enemy, newest first) apply to moves too.
+8. The preview and move rules SHALL live in `src/game` and be covered by tests.
+
 ## Out of scope
 
 Enemy abilities (armor, healing, flying), new maps, save data, sound, particle or splash effects, difficulty settings, tower targeting modes.

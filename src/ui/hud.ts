@@ -1,5 +1,7 @@
 import type {
   Game,
+  MoveFailure,
+  MoveResult,
   PlacementFailure,
   PlacementResult,
   SellResult,
@@ -8,6 +10,8 @@ import type {
   UpgradeFailure,
   UpgradeResult,
 } from "../game/game";
+import { ENEMY_SPECS } from "../game/enemies";
+import { ENEMY_STYLES } from "../render/config";
 import {
   MAX_TOWER_LEVEL,
   TOWER_ORDER,
@@ -58,6 +62,9 @@ export class Hud {
   private selectedTowerId: number | null = null;
   private messageExpires = 0;
   private showRanges = false;
+  /** The tower the player is moving, once they have pressed Move and not yet picked a tile. */
+  private moveSourceId: number | null = null;
+  private previewKey = "";
   private seenWavesCleared = 0;
   private seenWave = 0;
 
@@ -77,10 +84,15 @@ export class Hud {
   private readonly towerNow = div("tower-now");
   private readonly towerNext = div("tower-next");
   private readonly upgradeButton = button("btn-upgrade", "Upgrade");
+  private readonly moveButton = button("btn-move", "Move", "secondary");
   private readonly sellButton = button("btn-sell", "Sell", "secondary");
+  private readonly moveHint = div("move-hint");
 
   // Controls
   private readonly startButton = button("btn-start-wave", "Start wave 1", "primary");
+  private readonly previewBox = div("wave-preview");
+  private readonly previewTitle = div("wave-preview-title");
+  private readonly previewList = div("wave-preview-list");
   private readonly pauseButton = button("btn-pause", "Pause", "secondary");
   private readonly speed1Button = button("btn-speed-1", "x1", "secondary");
   private readonly speed2Button = button("btn-speed-2", "x2", "secondary");
@@ -127,10 +139,17 @@ export class Hud {
     return this.game.towers.find((t) => t.id === this.selectedTowerId) ?? null;
   }
 
+  /** The tower being moved, while the player is choosing where it goes. */
+  get movingTower(): Tower | null {
+    const tower = this.selectedTower;
+    return tower && tower.id === this.moveSourceId ? tower : null;
+  }
+
   selectBuildType(type: TowerTypeId | null): void {
     this.buildType = type;
     if (type) {
       this.selectedTowerId = null;
+      this.moveSourceId = null;
       const name = TOWER_SPECS[type].name;
       this.showMessage(`${name} tower selected. Click a grass tile to place it (Esc to cancel).`, "info");
     }
@@ -138,12 +157,20 @@ export class Hud {
 
   selectTower(tower: Tower | null): void {
     this.selectedTowerId = tower ? tower.id : null;
+    if (!tower || tower.id !== this.moveSourceId) this.moveSourceId = null;
     if (tower) this.buildType = null;
   }
 
   clearSelection(): void {
     this.buildType = null;
     this.selectedTowerId = null;
+    this.moveSourceId = null;
+  }
+
+  /** Drop the selected tower, and any move in progress, without touching the build choice. */
+  private deselectTower(): void {
+    this.selectedTowerId = null;
+    this.moveSourceId = null;
   }
 
   showMessage(text: string, kind: MessageKind): void {
@@ -191,8 +218,12 @@ export class Hud {
       if (tower) this.reportSell(tower, this.game.sellTower(tower.col, tower.row));
       this.sellButton.blur();
     });
+    this.moveButton.addEventListener("click", () => {
+      this.onMoveButton();
+      this.moveButton.blur();
+    });
     const towerButtons = div("", "tower-actions");
-    towerButtons.append(this.upgradeButton, this.sellButton);
+    towerButtons.append(this.upgradeButton, this.moveButton, this.sellButton);
     this.towerPanel.append(this.towerTitle, this.towerNow, this.towerNext, towerButtons);
 
     root.append(
@@ -204,6 +235,7 @@ export class Hud {
       this.damageText,
       towerRow,
       this.towerPanel,
+      this.moveHint,
       this.messageText,
     );
     return root;
@@ -249,6 +281,7 @@ export class Hud {
       reset.blur();
     });
 
+    this.previewBox.append(this.previewTitle, this.previewList);
     const top = div("", "controls-row");
     top.append(this.startButton);
     const speed = div("", "controls-row");
@@ -257,7 +290,7 @@ export class Hud {
     tools.append(this.undoButton, this.rangesButton);
     const test = div("", "controls-row");
     test.append(spawn, reset);
-    root.append(top, speed, tools, this.undoHint, test);
+    root.append(top, this.previewBox, speed, tools, this.undoHint, test);
     return root;
   }
 
@@ -315,7 +348,7 @@ export class Hud {
     const name = TOWER_SPECS[tower.type].name;
     if (result.ok) {
       this.showMessage(`${name} tower upgraded to level ${result.tower.level} for $${result.cost}.`, "ok");
-      this.selectedTowerId = null; // Done with it: drop the panel and the range ring.
+      this.deselectTower(); // Done with it: drop the panel and the range ring.
     } else {
       this.showMessage(this.upgradeFailureText(tower, result.reason), "error");
     }
@@ -325,7 +358,7 @@ export class Hud {
     const name = TOWER_SPECS[tower.type].name;
     if (result.ok) {
       this.showMessage(`${name} tower sold for $${result.refund}.`, "ok");
-      this.selectedTowerId = null;
+      this.deselectTower();
     } else {
       this.showMessage("The game is over. Press Play again to start a new game.", "error");
     }
@@ -348,7 +381,7 @@ export class Hud {
       return;
     }
     const action = result.action;
-    this.selectedTowerId = null;
+    this.deselectTower();
     switch (action.kind) {
       case "build":
         this.showMessage(
@@ -359,6 +392,12 @@ export class Hud {
       case "upgrade":
         this.showMessage(
           `Undid upgrade: ${TOWER_SPECS[action.type].name} tower at (${action.col}, ${action.row}) is level ${action.toLevel - 1} again, +$${action.cost}.`,
+          "ok",
+        );
+        break;
+      case "move":
+        this.showMessage(
+          `Undid move: ${TOWER_SPECS[action.type].name} tower is back at (${action.from.col}, ${action.from.row}), +$${action.fee} fee refunded.`,
           "ok",
         );
         break;
@@ -378,9 +417,89 @@ export class Hud {
         return `build ${TOWER_SPECS[action.type].name} (${action.col},${action.row})`;
       case "upgrade":
         return `upgrade ${TOWER_SPECS[action.type].name} (${action.col},${action.row}) to L${action.toLevel}`;
+      case "move":
+        return `move ${TOWER_SPECS[action.type].name} (${action.from.col},${action.from.row}) to (${action.to.col},${action.to.row})`;
       case "sell":
         return `sell ${TOWER_SPECS[action.tower.type].name} (${action.tower.col},${action.tower.row})`;
     }
+  }
+
+  // ---- Moving a tower ----
+
+  /** Why a tower cannot be picked up right now, or null. The destination is checked later by the game. */
+  private moveStartRefusal(tower: Tower): string | null {
+    const game = this.game;
+    if (game.isOver) return "The game is over. Press Play again to start a new game.";
+    if (game.waveActive) return "Can't move towers while a wave is running.";
+    if (game.enemies.length > 0) return "Can't move towers while an enemy is on the map.";
+    const fee = game.moveFeeFor(tower);
+    if (game.money < fee) return `Not enough money: moving costs $${fee}, you have $${game.money}.`;
+    return null;
+  }
+
+  private onMoveButton(): void {
+    const tower = this.selectedTower;
+    if (!tower) return;
+    if (this.moveSourceId === tower.id) {
+      this.moveSourceId = null;
+      this.showMessage("Move cancelled.", "info");
+      return;
+    }
+    const refusal = this.moveStartRefusal(tower);
+    if (refusal) {
+      this.showMessage(refusal, "error");
+      return;
+    }
+    this.buildType = null;
+    this.moveSourceId = tower.id;
+  }
+
+  private moveFailureText(tower: Tower, reason: MoveFailure): string {
+    switch (reason) {
+      case "wave_active":
+        return "Can't move towers while a wave is running.";
+      case "enemies_on_map":
+        return "Can't move towers while an enemy is on the map.";
+      case "game_over":
+        return "The game is over. Press Play again to start a new game.";
+      case "no_tower":
+        return "There is no tower there.";
+      case "same_tile":
+        return "The tower already stands there. Pick another tile.";
+      case "path":
+        return "Can't move onto the path.";
+      case "start":
+        return "Can't move onto the start tile.";
+      case "base":
+        return "Can't move onto the base.";
+      case "occupied":
+        return "That tile already has a tower.";
+      case "out_of_bounds":
+        return "That tile is outside the map.";
+      case "insufficient_funds":
+        return `Not enough money: moving costs $${this.game.moveFeeFor(tower)}, you have $${this.game.money}.`;
+    }
+  }
+
+  /** Tell the player what happened to a move. A good move ends move mode. A bad destination keeps it going. */
+  reportMove(tower: Tower, result: MoveResult): void {
+    const name = TOWER_SPECS[tower.type].name;
+    if (result.ok) {
+      this.showMessage(
+        `Moved ${name} tower from (${result.from.col}, ${result.from.row}) to (${result.tower.col}, ${result.tower.row}) for $${result.fee}.`,
+        "ok",
+      );
+      this.deselectTower();
+      return;
+    }
+    this.showMessage(this.moveFailureText(tower, result.reason), "error");
+    const locked =
+      result.reason === "wave_active" ||
+      result.reason === "enemies_on_map" ||
+      result.reason === "game_over" ||
+      result.reason === "no_tower" ||
+      result.reason === "insufficient_funds";
+    if (locked) this.moveSourceId = null; // Nothing more to pick: the move cannot happen now.
   }
 
   // ---- Per-frame refresh ----
@@ -402,8 +521,14 @@ export class Hud {
       el.classList.toggle("unaffordable", game.money < buildCost(type));
     }
 
+    if (this.moveSourceId !== null && (!this.selectedTower || !game.canMoveTowers)) {
+      if (this.selectedTower) this.showMessage("Move cancelled: towers can only be moved between waves, with no enemy on the map.", "info");
+      this.moveSourceId = null;
+    }
+
     this.updateTowerPanel();
     this.updateControls();
+    this.updatePreview();
     this.updateBanner();
     this.announceWaveEvents();
 
@@ -427,7 +552,9 @@ export class Hud {
     const tower = this.selectedTower;
     if (!tower) {
       this.selectedTowerId = null;
+      this.moveSourceId = null;
       this.towerPanel.style.display = "none";
+      this.moveHint.style.display = "none";
       return;
     }
     const game = this.game;
@@ -446,6 +573,53 @@ export class Hud {
     }
     this.upgradeButton.classList.toggle("unaffordable", upgradeCost === null || game.money < upgradeCost);
     setText(this.sellButton, `Sell +$${game.sellValueFor(tower)}`);
+
+    const fee = game.moveFeeFor(tower);
+    const moving = this.moveSourceId === tower.id;
+    if (moving) setText(this.moveButton, "Cancel move");
+    else if (!game.canMoveTowers) setText(this.moveButton, "Move (locked)");
+    else setText(this.moveButton, `Move $${fee}`);
+    this.moveButton.classList.toggle("active", moving);
+    this.moveButton.classList.toggle("unaffordable", !moving && (!game.canMoveTowers || game.money < fee));
+    this.moveButton.title = game.canMoveTowers
+      ? `Move this tower to another empty grass tile for $${fee} (10% of the $${tower.invested} spent on it).`
+      : "Towers can only be moved while no wave is running and no enemy is on the map.";
+
+    if (moving) {
+      this.moveHint.style.display = "block";
+      setText(
+        this.moveHint,
+        `Moving ${spec.name} tower from (${tower.col}, ${tower.row}). Click an empty grass tile. Fee $${fee}. Esc cancels.`,
+      );
+    } else {
+      this.moveHint.style.display = "none";
+    }
+  }
+
+  /** The line under Start wave: what the next wave sends, from the same data the game spawns from. */
+  private updatePreview(): void {
+    const game = this.game;
+    const preview = game.nextWavePreview;
+    const key = preview ? JSON.stringify(preview) : game.isOver ? "over" : "last";
+    if (key === this.previewKey) return;
+    this.previewKey = key;
+
+    this.previewList.replaceChildren();
+    this.previewBox.style.display = game.isOver ? "none" : "block";
+    if (!preview) {
+      setText(this.previewTitle, game.isOver ? "" : "The final wave is on its way.");
+      return;
+    }
+    setText(this.previewTitle, `Next: wave ${preview.wave} · ${preview.total} enemies`);
+    for (const { type, count } of preview.counts) {
+      const chip = document.createElement("span");
+      chip.className = "preview-chip";
+      chip.dataset.type = type;
+      const dot = document.createElement("i");
+      dot.style.background = `#${ENEMY_STYLES[type].body.toString(16).padStart(6, "0")}`;
+      chip.append(dot, `${count} ${ENEMY_SPECS[type].name.toLowerCase()}`);
+      this.previewList.appendChild(chip);
+    }
   }
 
   private updateControls(): void {

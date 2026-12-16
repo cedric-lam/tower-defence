@@ -13,13 +13,14 @@ import { Grid } from "./grid";
 import { Path, type GridPoint } from "./path";
 import {
   buildCost,
+  moveFee,
   sellValue,
   towerStats,
   upgradeCost,
   type TowerLevelSpec,
   type TowerTypeId,
 } from "./towers";
-import { WAVES, spawnSchedule, type SpawnEvent } from "./waves";
+import { WAVES, spawnSchedule, summarizeWave, type EnemyCount, type SpawnEvent } from "./waves";
 
 export interface Enemy {
   readonly id: number;
@@ -39,8 +40,9 @@ export interface Enemy {
 export interface Tower {
   readonly id: number;
   readonly type: TowerTypeId;
-  readonly col: number;
-  readonly row: number;
+  /** Where the tower stands. They change only when the tower is moved. */
+  col: number;
+  row: number;
   /** 1 to 3. */
   level: number;
   /** Everything spent on this tower: build cost plus upgrades. */
@@ -99,6 +101,36 @@ export type SellResult =
   | { readonly ok: true; readonly refund: number }
   | { readonly ok: false; readonly reason: SellFailure };
 
+export type MoveFailure =
+  | "game_over"
+  | "wave_active"
+  | "enemies_on_map"
+  | "no_tower"
+  | "same_tile"
+  | "out_of_bounds"
+  | "start"
+  | "base"
+  | "path"
+  | "occupied"
+  | "insufficient_funds";
+
+export type MoveResult =
+  | {
+      readonly ok: true;
+      readonly tower: Tower;
+      readonly fee: number;
+      readonly from: { readonly col: number; readonly row: number };
+    }
+  | { readonly ok: false; readonly reason: MoveFailure };
+
+/** What the next wave will send, taken from the wave data the game spawns from. */
+export interface WavePreview {
+  /** The wave number the Start wave button will launch. */
+  readonly wave: number;
+  readonly total: number;
+  readonly counts: readonly EnemyCount[];
+}
+
 /** One thing the player did while no wave was running, kept so it can be taken back. */
 export type UndoAction =
   | {
@@ -119,6 +151,15 @@ export type UndoAction =
       /** The level the upgrade reached. */
       readonly toLevel: number;
       readonly cost: number;
+    }
+  | {
+      readonly kind: "move";
+      readonly towerId: number;
+      readonly type: TowerTypeId;
+      readonly from: { readonly col: number; readonly row: number };
+      readonly to: { readonly col: number; readonly row: number };
+      /** The fee that was paid. Undoing pays exactly this back. */
+      readonly fee: number;
     }
   | {
       readonly kind: "sell";
@@ -199,6 +240,16 @@ export class Game {
     return !this.isOver && !this.waveActive && this.wave < this.totalWaves;
   }
 
+  /**
+   * What the next wave will send: the wave the Start wave button will launch, worked out from the
+   * same wave data and spawn schedule the game spawns from. Null once the last wave has started.
+   */
+  get nextWavePreview(): WavePreview | null {
+    if (this.isOver || this.wave >= this.totalWaves) return null;
+    const summary = summarizeWave(WAVES[this.wave]);
+    return { wave: this.wave + 1, total: summary.total, counts: summary.counts };
+  }
+
   /** Start the next wave. Returns false when a wave is running or the game is over. */
   startWave(): boolean {
     if (!this.canStartWave) return false;
@@ -231,9 +282,8 @@ export class Game {
     return this.towerTiles.get(`${col},${row}`);
   }
 
-  /** Why a tower could not be placed here, or null if it can. Changes nothing. */
-  checkPlacement(type: TowerTypeId, col: number, row: number): PlacementFailure | null {
-    if (this.isOver) return "game_over";
+  /** Why nothing can stand on this tile, or null if it is empty grass inside the map. Ignores money. */
+  private tileFailure(col: number, row: number): "out_of_bounds" | "start" | "base" | "path" | "occupied" | null {
     if (
       !Number.isInteger(col) ||
       !Number.isInteger(row) ||
@@ -248,6 +298,14 @@ export class Game {
     if (col === this.grid.base.col && row === this.grid.base.row) return "base";
     if (this.grid.tileAt(col, row) === "path") return "path";
     if (this.towerAt(col, row)) return "occupied";
+    return null;
+  }
+
+  /** Why a tower could not be placed here, or null if it can. Changes nothing. */
+  checkPlacement(type: TowerTypeId, col: number, row: number): PlacementFailure | null {
+    if (this.isOver) return "game_over";
+    const tile = this.tileFailure(col, row);
+    if (tile) return tile;
     if (this.money < buildCost(type)) return "insufficient_funds";
     return null;
   }
@@ -333,6 +391,62 @@ export class Game {
     return { ok: true, refund };
   }
 
+  // ---- Moving ----
+
+  /**
+   * True when towers may be moved: the same quiet-map rule as undo. No wave is running and no
+   * enemy is on the map, so a tower cannot be repositioned mid-fight.
+   */
+  get canMoveTowers(): boolean {
+    return !this.isOver && this.isIdle;
+  }
+
+  /** What moving this tower would cost right now. */
+  moveFeeFor(tower: Tower): number {
+    return moveFee(tower.invested);
+  }
+
+  /** Why the tower on one tile could not be moved to another, or null if it can. Changes nothing. */
+  checkMove(fromCol: number, fromRow: number, toCol: number, toRow: number): MoveFailure | null {
+    if (this.isOver) return "game_over";
+    if (this.waveActive) return "wave_active";
+    if (this.enemies.length > 0) return "enemies_on_map";
+    const tower = this.towerAt(fromCol, fromRow);
+    if (!tower) return "no_tower";
+    if (toCol === fromCol && toRow === fromRow) return "same_tile";
+    const tile = this.tileFailure(toCol, toRow);
+    if (tile) return tile;
+    if (this.money < moveFee(tower.invested)) return "insufficient_funds";
+    return null;
+  }
+
+  /**
+   * Move a tower to an empty grass tile for a fee of 10% of what was spent on it. The tower keeps its
+   * level, its reload timer and its sell value. A refused move changes nothing. A move can be undone.
+   */
+  moveTower(fromCol: number, fromRow: number, toCol: number, toRow: number): MoveResult {
+    const reason = this.checkMove(fromCol, fromRow, toCol, toRow);
+    if (reason) return { ok: false, reason };
+
+    const tower = this.towerAt(fromCol, fromRow) as Tower;
+    const fee = moveFee(tower.invested);
+    this.money -= fee;
+    this.towerTiles.delete(`${fromCol},${fromRow}`);
+    tower.col = toCol;
+    tower.row = toRow;
+    tower.aim = null;
+    this.towerTiles.set(`${toCol},${toRow}`, tower);
+    this.record({
+      kind: "move",
+      towerId: tower.id,
+      type: tower.type,
+      from: { col: fromCol, row: fromRow },
+      to: { col: toCol, row: toRow },
+      fee,
+    });
+    return { ok: true, tower, fee, from: { col: fromCol, row: fromRow } };
+  }
+
   // ---- Undo ----
 
   /**
@@ -364,7 +478,7 @@ export class Game {
         const tower = this.towers.find((t) => t.id === action.towerId);
         if (tower) {
           this.towers = this.towers.filter((t) => t.id !== tower.id);
-          this.towerTiles.delete(`${action.col},${action.row}`);
+          this.towerTiles.delete(`${tower.col},${tower.row}`);
         }
         this.money += action.cost;
         break;
@@ -376,6 +490,18 @@ export class Game {
           tower.invested -= action.cost;
         }
         this.money += action.cost;
+        break;
+      }
+      case "move": {
+        const tower = this.towers.find((t) => t.id === action.towerId);
+        if (tower) {
+          this.towerTiles.delete(`${tower.col},${tower.row}`);
+          tower.col = action.from.col;
+          tower.row = action.from.row;
+          tower.aim = null;
+          this.towerTiles.set(`${tower.col},${tower.row}`, tower);
+        }
+        this.money += action.fee;
         break;
       }
       case "sell": {

@@ -136,8 +136,8 @@ My first version had a 4,800 HP boss. In testing the defence never killed it: th
 
 - **Left panel:** money, base HP, wave, enemies, kills, damage dealt by type, tower buttons, the selected tower panel, and a message line.
 - **Floating tile label:** hangs above the tile under the pointer and shows its coordinates and what it is (`grass`, `path`, `start`, `base`, or the tower name and level). It never takes clicks.
-- **Selected tower panel:** type and level, current stats, next-level stats, **Upgrade $x** (or "Max level"), and **Sell +$y**. Clicking a placed tower while no build type is selected opens it. It closes after a successful upgrade or sale, on Esc, and when you click empty grass, a path tile, or the dark background. A refused upgrade leaves it open so you can still sell.
-- **Top-right controls:** Start wave, Pause/Resume, x1, x2, **Undo** (with a line saying what it would undo), **Ranges: on/off**, Spawn enemy, Reset.
+- **Selected tower panel:** type and level, current stats, next-level stats, **Upgrade $x** (or "Max level"), **Move $z**, and **Sell +$y**. Clicking a placed tower while no build type is selected opens it. It closes after a successful upgrade or sale, on Esc, and when you click empty grass, a path tile, or the dark background. A refused upgrade leaves it open so you can still sell.
+- **Top-right controls:** Start wave, the **next-wave preview**, Pause/Resume, x1, x2, **Undo** (with a line saying what it would undo), **Ranges: on/off**, Spawn enemy, Reset.
 - **End banner:** VICTORY or DEFEAT with **Play again**.
 
 Upgrade is a button in a panel and not a direct click on the tower, so a stray click cannot spend money.
@@ -203,9 +203,50 @@ A **Ranges: on/off** button draws every tower's range at once (`src/render/range
 
 1. **Label.** Move the pointer over a grass tile, a path tile, the start tile `(0, 1)`, the base `(9, 6)`, and a tower. Each time a label floats above that tile, for example `(4, 2)  Arrow tower · level 1`. Move off the map and it disappears. It does not block clicking the tile under it. The old `Tile` line in the left panel is gone.
 2. **Selection.** Build an arrow, click it (panel and gold ring appear), press Upgrade: both disappear at once. Click it again and press Sell: both disappear. Select a tower, then press Esc, or click empty grass, a path tile, or the dark background: both disappear each time. Select a tower with too little money and press Upgrade: the message says you need more money and the panel stays.
-3. **Undo.** Build an arrow ($150 left), upgrade it ($110), then sell it ($145). Press Undo three times: $110, then $150, then $200, with a message each time and the button greyed once nothing is left. Now start wave 1: Undo greys out and says it is locked. Build a tower during the wave: still locked, even after the wave ends. After the wave ends, build a tower and Undo: only that tower goes, and what you bought before the wave stays. Pressing **Spawn enemy** also locks in earlier purchases.
+3. **Undo.** Build an arrow ($150 left), upgrade it ($110), then sell it: $90 is invested in it, so the sale pays 70% = $63 and you have **$173**. Press Undo three times: $110 (the sale is reversed, $63 taken back), then $150 (the upgrade, $40 back), then $200 (the build, $50 back), with a message each time and the button greyed once nothing is left. Now start wave 1: Undo greys out and says it is locked. Build a tower during the wave: still locked, even after the wave ends. After the wave ends, build a tower and Undo: only that tower goes, and what you bought before the wave stays. Pressing **Spawn enemy** also locks in earlier purchases.
 4. **Barrel.** Build a cannon at `(4, 2)` and press **Spawn enemy** (Space) a few times, or start a wave. The barrel swings smoothly to follow the enemy as it walks past, left to right, and stays pointing at the last target when nothing is in range.
 5. **Ranges.** Build an arrow, an ice and a cannon, then press **Ranges: off**. It reads `Ranges: on`, and a green-yellow, a cyan and an orange ring appear with faint filled discs. Upgrade a tower and its ring grows a little. Sell one and its ring goes. Press the button again to turn it off.
+
+
+## Next-wave preview and moving towers (added after the second playtest)
+
+### Next-wave preview
+`summarizeWave(wave)` in `waves.ts` counts a wave's enemies by type from `spawnSchedule(wave)`, which is the very list `startWave()` spawns from. `game.nextWavePreview` returns the wave the Start wave button will launch next (`WAVES[game.wave]`), with its total and counts in the order the types first arrive. There is no second list to keep in sync: change `WAVES` and the preview changes with it (a test does exactly that).
+
+The preview shows the *next wave to launch*, so while wave 5 is running it already shows wave 6, which helps you plan purchases during a wave. It disappears when the game is over, and reads "The final wave is on its way" once wave 10 has started. The HUD draws it under the Start wave button, with a colour dot per type that matches the enemy's colour on the map.
+
+### Moving a tower
+Rules live in `Game` (`moveTower`, `checkMove`, `moveFeeFor`, `canMoveTowers`).
+
+- **Fee:** `moveFee(invested)` = 10% of everything spent on the tower, rounded to the nearest dollar, .5 up. Arrow L1 $5, ice L1 $8 (7.5), cannon L1 $10, cannon L2 $18, arrow L3 $16, ice L3 $20 (19.5), cannon L3 $30. The fee is *not* added to the tower's invested money, so moving never changes its sell value, and every move costs the same fee.
+- **Destination:** the same tile rules as building (shared code, and a test checks the two agree on every tile): not the path, start, base, another tower, or outside the map. Moving onto its own tile is refused as `same_tile`.
+- **Lock:** only while no wave is running and no enemy is on the map, and not after a win or loss. This is the same rule as undo. Pressing Move during a wave or with a test enemy on the map shows why it is refused. A move in progress is cancelled if a wave starts.
+- **What stays the same:** id, level, invested money, reload timer.
+- **Undo:** a move is recorded like a build, upgrade or sale. Undoing it puts the tower back on its old tile and refunds the fee exactly. Because actions are undone newest first, the old tile is always free when the undo happens.
+- **Refused move:** nothing changes (money, towers).
+
+In the interface: click a tower, press **Move $5** (the fee is on the button), and a yellow hint appears. Hover a tile: a valid destination turns green with the label `move here for $5`, an invalid one turns red with `can't move here`. Click a valid tile to confirm. A bad tile gives a message and keeps move mode on so you can pick another. Esc, or pressing **Cancel move**, backs out with nothing spent.
+
+## How to verify the preview and moving
+
+**Next-wave preview**
+1. Before starting, the box under **Start wave 1** reads `Next: wave 1 · 5 enemies` and `5 infantry`.
+2. Start wave 1. While it runs, the box already shows `Next: wave 2 · 7 enemies`. After each wave it moves on.
+3. Check against the table in "Waves" above: wave 3 reads `6 infantry`, `8 fast`; wave 4 reads `11 infantry`, `4 heavy`; wave 5 reads `25 fast`, `11 infantry`; wave 10 reads `20 infantry`, `14 heavy`, `32 fast`, `1 boss`.
+4. Count one: start wave 5 and watch. Exactly 25 fast and 11 infantry arrive.
+5. During wave 10 the box says `The final wave is on its way.` After a win or loss it is gone. **Reset** or **Play again** brings back wave 1.
+
+**Moving a tower**
+1. Build an arrow at `(4, 2)` ($150 left). Click it. The panel has **Move $5**. Hover the button for the explanation.
+2. Press **Move $5**. A yellow hint says `Moving Arrow tower from (4, 2). Click an empty grass tile. Fee $5.` and the button reads **Cancel move**.
+3. Hover grass `(5, 2)`: the tile turns green and the label says `move here for $5`. Hover a path tile: red, `can't move here`.
+4. Click the path, the start tile `(0, 1)`, another tower, and the tower's own tile. Each gives a message, money stays $150, and move mode stays on.
+5. Click `(5, 2)`. Message: `Moved Arrow tower from (4, 2) to (5, 2) for $5.` Money is **$145**. The tower is drawn on `(5, 2)`, the panel closes, and `(4, 2)` is free.
+6. Fees follow what you spent: an ice tower shows **Move $8**, a cannon upgraded once shows **Move $18**, a level 3 ice tower **Move $20**.
+7. **Undo**. The hint says `Undo: move Arrow (4,2) to (5,2)`. Press it: the tower is back on `(4, 2)` and money is **$150** again.
+8. **Locks.** Start a wave: the panel's button reads **Move (locked)** and pressing it says `Can't move towers while a wave is running.` The same happens with a test enemy on the map (press **Spawn enemy**). If you are choosing a tile and a wave starts, the move is cancelled. After the wave ends, moving works again, but you cannot undo a move made before the wave.
+9. With less money than the fee, pressing Move says `Not enough money: moving costs $8, you have $3.` and nothing starts.
+10. Esc while choosing a tile cancels with nothing spent. A moved cannon's barrel follows enemies from its new tile.
 
 ## Decisions to review
 
@@ -213,5 +254,8 @@ A **Ranges: on/off** button draws every tower's range at once (`src/render/range
 - **The boss costs 1 HP if it reaches the base**, like every enemy. If you want it to hurt more, give enemies a per-type base damage. It is a small change, but it alters a Session 1 rule, so I did not do it.
 - **Upgrades go through a panel button.** Clicking a tower selects it. It does not upgrade it directly. A successful upgrade now closes the panel, so reaching level 3 takes two clicks on the tower. Undo makes a wrong upgrade safe to try.
 - **Undo is a stack and is locked by waves and test enemies.** See "UX improvements".
+- **The preview shows the next wave to launch.** While wave 5 runs it already shows wave 6.
+- **A move fee never raises the sell value.** Otherwise repeated moves would raise both the fee and the refund.
+- **Moving does not need confirmation beyond the destination click.** The fee is shown on the button, in the hint and on the hover label first.
 - **Reset keeps the chosen speed.** It clears pause.
 - **No splash or hit effect on screen.** Effects remain out of scope.

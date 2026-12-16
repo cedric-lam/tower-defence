@@ -70,6 +70,17 @@ export const MAX_TOWER_LEVEL = 3;
 /** Percent of everything spent on a tower that selling returns. */
 export const SELL_REFUND_PERCENT = 70;
 
+/** Percent of everything spent on a tower that moving it costs. */
+export const MOVE_FEE_PERCENT = 10;
+
+/**
+ * Fee for moving a tower that has had `invested` dollars spent on it. Rounded to the nearest dollar,
+ * with .5 rounding up. The fee is not added to what is invested, so it never raises the sell value.
+ */
+export function moveFee(invested: number): number {
+  return Math.round((invested * MOVE_FEE_PERCENT) / 100);
+}
+
 /** Stats for a tower type at a level (1 to 3). */
 export function towerStats(type: TowerTypeId, level: number): TowerLevelSpec {
   return TOWER_SPECS[type].levels[level - 1];

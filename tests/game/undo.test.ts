@@ -332,3 +332,24 @@ describe("undo is locked once a wave starts (no exploits)", () => {
     expect(game.money).toBe(200);
   });
 });
+
+describe("the walkthrough written in design.md", () => {
+  it("build, upgrade, sell gives $150, $110, $173, and three undos give $110, $150, $200", () => {
+    const game = new Game();
+    game.placeTower("arrow", 4, 2);
+    expect(game.money).toBe(150);
+    game.upgradeTower(4, 2);
+    expect(game.money).toBe(110);
+    expect(game.towerAt(4, 2)?.invested).toBe(90);
+    game.sellTower(4, 2); // 70% of $90 = $63
+    expect(game.money).toBe(173);
+
+    game.undo();
+    expect(game.money).toBe(110);
+    game.undo();
+    expect(game.money).toBe(150);
+    game.undo();
+    expect(game.money).toBe(200);
+    expect(game.canUndo).toBe(false);
+  });
+});

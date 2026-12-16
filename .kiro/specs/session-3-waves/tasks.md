@@ -44,3 +44,12 @@
   - [x] 8.5 Ranges toggle (`RangeOverlay`)
   - [x] 8.6 Checked each one in the browser
   - _Requirements: R10_
+- [x] 9. Next-wave preview and moving towers
+  - [x] 9.1 `summarizeWave` and `game.nextWavePreview`, from the spawn schedule
+  - [x] 9.2 Preview box under Start wave, with colour dots
+  - [x] 9.3 `moveTower`, `checkMove`, `moveFee`, lock, and move recorded in undo
+  - [x] 9.4 Move button, move mode, hover feedback with the fee, moved tower redrawn
+  - [x] 9.5 Tests: preview accuracy (10), move fee, refusal, lock and undo arithmetic (41), mutation-checked
+  - [x] 9.6 Checked in the browser with real clicks
+  - [x] 9.7 Fixed a wrong figure in the verification steps ($173, not $145) and tied it to a test
+  - _Requirements: R11_

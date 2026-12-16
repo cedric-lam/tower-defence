@@ -213,7 +213,8 @@ describe("the boss is a real fight", () => {
   it("leaves the base untouched in wave 10, and pays its bounty", () => {
     const report = playGame(SUGGESTED_PLAN);
     expect(report.waves[9].leaks).toBe(0);
-    expect(report.waves[9].baseHpAfter).toBe(10);
+    expect(report.waves[9].baseHpAfter).toBe(20); // the full 10 HP, plus the 10 the upgrade gives
+    expect(report.waves[9].baseMaxHpAfter).toBe(20);
   });
 });
 
@@ -239,11 +240,13 @@ describe("the suggested plan wins all 20 waves", () => {
     expect(report.waves[19].leaks).toBe(0);
   });
 
-  it("can be won without ever repairing, but only just: 1 to 4 base HP left", () => {
+  it("can be won without ever repairing: the 20 HP base absorbs the 7 HP the late waves cost", () => {
     const report = playGame(SUGGESTED_PLAN);
     expect(report.won).toBe(true);
-    expect(report.baseHp).toBeGreaterThanOrEqual(1);
-    expect(report.baseHp).toBeLessThanOrEqual(4);
+    const lost = report.waves.reduce((sum, w) => sum + w.leaks, 0);
+    expect(lost).toBeGreaterThanOrEqual(5);
+    expect(lost).toBeLessThanOrEqual(9);
+    expect(report.baseHp).toBe(20 - lost);
     expect(report.waves.map((w) => w.moneyBefore)).toEqual([...SUGGESTED_BUDGETS]); // repairs never change the budget
   });
 
@@ -305,31 +308,37 @@ describe("waves 11 to 20 make the player keep building", () => {
     expect(stoppedAfter(10)).toHaveLength(SUGGESTED_PLAN_WAVE_10_ITEMS);
   });
 
-  it("loses if the player stops buying after wave 10: that layout cannot even clear wave 14", () => {
+  it("loses if the player stops buying after wave 10: that layout cannot clear wave 16, even with 20 HP", () => {
     const report = playGame(stoppedAfter(10), { repairs: true });
     expect(report.won).toBe(false);
-    expect(report.lostAtWave).toBeLessThanOrEqual(14);
-    expect(report.lostAtWave).toBeGreaterThanOrEqual(11);
+    expect(report.lostAtWave).toBeLessThanOrEqual(16);
+    expect(report.lostAtWave).toBeGreaterThanOrEqual(12);
   });
 
-  it("loses after wave 12, 14 and 16 as well: every cut-off loses, and a later one never loses sooner", () => {
-    const lostAt = [10, 12, 14, 16].map((n) => playGame(stoppedAfter(n), { repairs: true }).lostAtWave);
+  it("loses after wave 12 and 14 as well, and a later cut-off never loses sooner", () => {
+    const lostAt = [10, 12, 14].map((n) => playGame(stoppedAfter(n), { repairs: true }).lostAtWave);
     for (const wave of lostAt) expect(wave).not.toBeNull();
     for (let i = 1; i < lostAt.length; i++) expect(lostAt[i]!).toBeGreaterThanOrEqual(lostAt[i - 1]!);
-    expect(lostAt[3]!).toBeGreaterThan(lostAt[0]! + 3); // the purchases of waves 11 to 16 are worth several waves
-    expect(lostAt[3]!).toBeLessThanOrEqual(19);
+    expect(lostAt[2]!).toBeGreaterThan(lostAt[0]!);
+    expect(lostAt[2]!).toBeLessThanOrEqual(19);
   });
 
-  it("even the last purchases count: without repairs, stopping after wave 18 loses to wave 19", () => {
-    const report = playGame(stoppedAfter(18));
+  it("even the last purchases count: without repairs, stopping after wave 16 loses to wave 19", () => {
+    const report = playGame(stoppedAfter(16));
     expect(report.won).toBe(false);
     expect(report.lostAtWave).toBe(19);
     expect(playGame(SUGGESTED_PLAN).won).toBe(true);
   });
 
+  it("the upgrade helps but does not replace buying: stopping after wave 16 wins only with repairs, and thin", () => {
+    const withRepairs = playGame(stoppedAfter(16), { repairs: true });
+    expect(withRepairs.won).toBe(true);
+    expect(withRepairs.baseHp).toBeLessThan(playGame(SUGGESTED_PLAN, { repairs: true }).baseHp - 5);
+  });
+
   it("loses with money in the bank: the layout is what fails, not the lack of cash", () => {
     const report = playGame(stoppedAfter(10), { repairs: true });
-    expect(report.money).toBeGreaterThan(400);
+    expect(report.money).toBeGreaterThan(150);
   });
 });
 

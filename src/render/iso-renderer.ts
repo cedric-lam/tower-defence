@@ -120,7 +120,7 @@ export class IsoRenderer {
   /** Towers that fired since the last frame, collected while syncing towers. */
   private fires: FireEvent[] = [];
   /** What the game's counters were last frame, to spot kills, leaks, repairs and resets. */
-  private previous = { kills: 0, baseHp: 0, wave: 0, repairs: 0 };
+  private previous = { kills: 0, baseHp: 0, baseMaxHp: 0, wave: 0, repairs: 0 };
   /** The newest enemy seen so far. Enemy numbers only go up, so anything above it just appeared. */
   private newestEnemyId = 0;
 
@@ -215,11 +215,17 @@ export class IsoRenderer {
     // Animation and effects run on game time: they stop when paused and run twice as fast at x2.
     const dt = state.paused ? 0 : realDt * state.speed;
 
-    // The base only gains HP in two ways: a repair (which also counts one more repair) or a reset.
-    // It only loses HP to enemies getting through, or to taking a repair back (which counts one fewer).
+    // The base only gains HP in three ways: a repair (which also counts one more repair), the upgrade after
+    // wave 10 (which raises the maximum) or a reset. It only loses HP to enemies getting through, or to
+    // taking a repair back (which counts one fewer).
     const healed = state.baseHp > this.previous.baseHp;
     const repaired = healed && state.repairsMade > this.previous.repairs;
-    const reset = state.kills < this.previous.kills || state.wave < this.previous.wave || (healed && !repaired);
+    const upgraded = healed && this.previous.baseMaxHp > 0 && state.baseMaxHp > this.previous.baseMaxHp;
+    const reset =
+      state.kills < this.previous.kills ||
+      state.wave < this.previous.wave ||
+      state.baseMaxHp < this.previous.baseMaxHp ||
+      (healed && !repaired && !upgraded);
     const repairTaken = state.repairsMade < this.previous.repairs && state.baseHp < this.previous.baseHp;
     const lostHp = reset || repairTaken ? 0 : Math.max(0, this.previous.baseHp - state.baseHp);
     if (reset) {
@@ -231,6 +237,7 @@ export class IsoRenderer {
     this.previous = {
       kills: state.kills,
       baseHp: state.baseHp,
+      baseMaxHp: state.baseMaxHp,
       wave: state.wave,
       repairs: state.repairsMade,
     };
@@ -239,6 +246,7 @@ export class IsoRenderer {
     this.fortress.setHp(state.baseHp, state.baseMaxHp);
     if (lostHp > 0) this.fortress.hit(lostHp);
     if (repaired) this.fortress.repaired();
+    if (upgraded && !reset) this.fortress.upgraded();
     let arrivals = 0;
     let newest = reset ? 0 : this.newestEnemyId;
     for (const enemy of state.enemies) {

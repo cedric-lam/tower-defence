@@ -11,7 +11,7 @@ import type {
   UpgradeFailure,
   UpgradeResult,
 } from "../game/game";
-import { REPAIR_PRICE_STEP } from "../game/config";
+import { BASE_UPGRADED_MAX_HP, BASE_UPGRADE_AFTER_WAVE, REPAIR_PRICE_STEP } from "../game/config";
 import { ENEMY_SPECS } from "../game/enemies";
 import { ENEMY_STYLES } from "../render/config";
 import {
@@ -69,6 +69,7 @@ export class Hud {
   private previewKey = "";
   private seenWavesCleared = 0;
   private seenWave = 0;
+  private seenMaxHp = 0;
 
   // Left panel
   private readonly moneyText = div("hud-money");
@@ -646,7 +647,7 @@ export class Hud {
   private updatePreview(): void {
     const game = this.game;
     const preview = game.nextWavePreview;
-    const key = preview ? JSON.stringify(preview) : game.isOver ? "over" : "last";
+    const key = preview ? `${JSON.stringify(preview)}|${game.baseMaxHp}` : game.isOver ? "over" : "last";
     if (key === this.previewKey) return;
     this.previewKey = key;
 
@@ -657,7 +658,11 @@ export class Hud {
       return;
     }
     const label = preview.isFinal ? `Next: FINAL wave ${preview.wave}` : `Next: wave ${preview.wave}`;
-    setText(this.previewTitle, `${label} · ${preview.total} enemies`);
+    const upgrade =
+      preview.wave === BASE_UPGRADE_AFTER_WAVE && game.baseMaxHp < BASE_UPGRADED_MAX_HP
+        ? ` · clearing it upgrades the base to ${BASE_UPGRADED_MAX_HP} HP`
+        : "";
+    setText(this.previewTitle, `${label} · ${preview.total} enemies${upgrade}`);
     for (const { type, count, hpScale } of preview.counts) {
       const spec = ENEMY_SPECS[type];
       const chip = document.createElement("span");
@@ -756,10 +761,16 @@ export class Hud {
       this.seenWave = game.wave;
       if (game.wave > 0 && game.waveActive) this.showMessage(`Wave ${game.wave} started.`, "info");
     }
+    const upgraded = this.seenMaxHp > 0 && game.baseMaxHp > this.seenMaxHp;
+    this.seenMaxHp = game.baseMaxHp;
     if (game.wavesCleared !== this.seenWavesCleared) {
       this.seenWavesCleared = game.wavesCleared;
       if (game.wavesCleared > 0 && game.status === "playing") {
-        this.showMessage(`Wave ${game.wavesCleared} cleared: +$50 bonus.`, "ok");
+        const bonus = `Wave ${game.wave} cleared: +$50 bonus.`;
+        this.showMessage(
+          upgraded ? `${bonus} The base is upgraded: max HP ${game.baseMaxHp}, now ${game.baseHp} / ${game.baseMaxHp}.` : bonus,
+          "ok",
+        );
       }
     }
   }

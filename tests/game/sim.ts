@@ -20,8 +20,11 @@ export interface WaveReport {
   /** Repairs bought before this wave, and what they cost together. */
   readonly repairs: number;
   readonly repairSpend: number;
+  /** Base HP lost to enemies in this wave. The HP the wave 10 upgrade gives is not counted. */
   readonly leaks: number;
   readonly baseHpAfter: number;
+  /** The base's maximum HP when the wave ended. */
+  readonly baseMaxHpAfter: number;
   /** Damage dealt during this wave, by tower type. */
   readonly damage: Record<TowerTypeId, number>;
 }
@@ -102,6 +105,7 @@ export function playGame(list: readonly Buy[], options: PlayOptions = {}): GameR
 
     const moneyAfterBuying = game.money;
     const hpBefore = game.baseHp;
+    const maxBefore = game.baseMaxHp;
     const damageBefore = { ...game.damageDealt };
     game.startWave();
     let elapsed = 0;
@@ -119,8 +123,9 @@ export function playGame(list: readonly Buy[], options: PlayOptions = {}): GameR
       purchases,
       repairs,
       repairSpend,
-      leaks: hpBefore - game.baseHp,
+      leaks: hpBefore + (game.baseMaxHp - maxBefore) - game.baseHp,
       baseHpAfter: game.baseHp,
+      baseMaxHpAfter: game.baseMaxHp,
       damage: {
         arrow: game.damageDealt.arrow - damageBefore.arrow,
         ice: game.damageDealt.ice - damageBefore.ice,

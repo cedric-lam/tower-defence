@@ -1,3 +1,4 @@
+import { BASE_UPGRADED_MAX_HP, BASE_UPGRADE_AFTER_WAVE } from "./game/config";
 import type { Game } from "./game/game";
 import type { TowerTypeId } from "./game/towers";
 
@@ -27,8 +28,11 @@ const LAYOUT_WAVE_20: readonly Tower[] = [
 export interface DevTools {
   /** Start over, then get ready to start wave `n` with the defence the suggested plan has at that point. */
   jump(wave: number): string;
-  /** Set the base HP (0 destroys the base and ends the game). */
-  hp(value: number): string;
+  /**
+   * Set the base HP, from 0 (destroys the base and ends the game) up to its maximum right now: 10 before
+   * wave 10 is cleared, 20 after. Without a value it only reports.
+   */
+  hp(value?: number): string;
   help(): string;
 }
 
@@ -45,17 +49,23 @@ export function createDevTools(game: Game): DevTools {
       }
       game.money = 300;
       game.wave = n - 1;
-      return `Ready for wave ${n} with ${layout.length} towers. Press Start wave ${n}.`;
+      // Having reached wave 11 or later means wave 10 was cleared, so the base has its upgrade.
+      if (n > BASE_UPGRADE_AFTER_WAVE) {
+        game.baseMaxHp = BASE_UPGRADED_MAX_HP;
+        game.baseHp = BASE_UPGRADED_MAX_HP;
+      }
+      return `Ready for wave ${n} with ${layout.length} towers, base ${game.baseHp} / ${game.baseMaxHp}. Press Start wave ${n}.`;
     },
-    hp(value: number): string {
-      game.baseHp = Math.max(0, Math.min(game.baseMaxHp, Math.round(value)));
+    hp(value?: number): string {
+      if (value !== undefined) game.baseHp = Math.max(0, Math.min(game.baseMaxHp, Math.round(value)));
       return `Base HP is ${game.baseHp} / ${game.baseMaxHp}.`;
     },
     help(): string {
       return [
         "td.jump(10)  get ready for wave 10 (the boss) with the wave 10 defence",
         "td.jump(20)  get ready for wave 20 (the Titan) with the full 30-tower defence",
-        "td.hp(0)     destroy the base; td.hp(1) .. td.hp(10) show every damage state",
+        "td.hp(0)     destroy the base; td.hp(1) .. td.hp(10) show the damage states (up to 20 once wave 10 is cleared)",
+        "td.hp()      report the base HP and its current maximum",
         "td.game      the game state, td.renderer the view",
       ].join("\n");
     },

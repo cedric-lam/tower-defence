@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_STEP, WAVE_CLEAR_BONUS } from "../../src/game/config";
+import { BASE_UPGRADED_MAX_HP, MAX_STEP, WAVE_CLEAR_BONUS } from "../../src/game/config";
 import { ENEMY_SPECS } from "../../src/game/enemies";
 import { Game } from "../../src/game/game";
 import { MAX_GROUP_GAP, WAVES, spawnSchedule, type WaveDef } from "../../src/game/waves";
@@ -258,8 +258,9 @@ describe("the Titan", () => {
     expect(ENEMY_SPECS.boss.baseDamage).toBe(1);
   });
 
-  it("costs half of the base, so a base at 5 HP or less cannot afford to let it through", () => {
+  it("costs half of the starting base and a quarter of the upgraded one", () => {
     expect(ENEMY_SPECS.titan.baseDamage).toBe(new Game().baseMaxHp / 2);
+    expect(ENEMY_SPECS.titan.baseDamage).toBe(BASE_UPGRADED_MAX_HP / 4);
   });
 
   it("is the last thing to arrive in wave 20: it spawns after the first escort has already started", () => {
@@ -279,7 +280,8 @@ describe("win and lose", () => {
     expect(game.isOver).toBe(true);
     expect(game.wave).toBe(20);
     expect(game.wavesCleared).toBe(20);
-    expect(game.baseHp).toBe(10);
+    expect(game.baseHp).toBe(20); // untouched, and upgraded to 20 after wave 10
+    expect(game.baseMaxHp).toBe(20);
     expect(game.money).toBe(200 + 20 * WAVE_CLEAR_BONUS);
     expect(game.canStartWave).toBe(false);
   });

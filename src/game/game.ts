@@ -1,5 +1,7 @@
 import {
   BASE_MAX_HP,
+  BASE_UPGRADE_AFTER_WAVE,
+  BASE_UPGRADED_MAX_HP,
   GRID_COLS,
   GRID_ROWS,
   MAX_STEP,
@@ -207,7 +209,8 @@ function distanceBetween(a: GridPoint, b: GridPoint): number {
 export class Game {
   readonly path = new Path(PATH_WAYPOINTS, GRID_COLS, GRID_ROWS);
   readonly grid = new Grid(GRID_COLS, GRID_ROWS, this.path);
-  readonly baseMaxHp = BASE_MAX_HP;
+  /** The most HP the base can have now. It is 10 until wave 10 is cleared, then 20. */
+  baseMaxHp = BASE_MAX_HP;
   readonly totalWaves = WAVES.length;
 
   baseHp = BASE_MAX_HP;
@@ -607,6 +610,7 @@ export class Game {
   }
 
   reset(): void {
+    this.baseMaxHp = BASE_MAX_HP;
     this.baseHp = BASE_MAX_HP;
     this.money = STARTING_MONEY;
     this.kills = 0;
@@ -654,7 +658,19 @@ export class Game {
     this.waveActive = false;
     this.wavesCleared += 1;
     this.money += WAVE_CLEAR_BONUS;
+    if (this.wave === BASE_UPGRADE_AFTER_WAVE) this.upgradeBase();
     if (this.wave >= this.totalWaves) this.won = true;
+  }
+
+  /**
+   * Wave 10 was cleared with the base standing: the base gets a bigger wall. Its maximum HP goes up and
+   * its current HP goes up by the same amount, so 7 / 10 becomes 17 / 20.
+   */
+  private upgradeBase(): void {
+    const gain = BASE_UPGRADED_MAX_HP - this.baseMaxHp;
+    if (gain <= 0) return;
+    this.baseMaxHp = BASE_UPGRADED_MAX_HP;
+    this.baseHp = Math.min(this.baseMaxHp, this.baseHp + gain);
   }
 
   // ---- Enemies ----

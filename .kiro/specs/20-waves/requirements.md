@@ -8,6 +8,7 @@
 4. The game is won when wave 20 ends with the base standing. The HUD shows `Wave X / 20`, and the preview marks the final wave.
 5. The base shows damage over its whole range. At 10 HP it is whole. Each HP lost adds visible damage. At 0 HP it is destroyed. Repairing removes the damage in reverse order, back to a pristine base at 10 HP.
 6. Game logic stays in `src/game/` and the renderer only reads state.
+7. After wave 10 is cleared with the base standing, the base is upgraded: its maximum HP goes from 10 to 20 and its current HP goes up by 10 (7 / 10 becomes 17 / 20). The HUD shows HP against the current maximum, repairs cap at the current maximum with the same escalating price, and the castle's damage states scale to the maximum: whole at full HP, a ruin at 0, before and after the upgrade.
 
 ## Acceptance
 
@@ -22,18 +23,22 @@ Run `npm run dev` and open http://localhost:5173. The dev server adds `td.jump`,
 | Item | How to check |
 | --- | --- |
 | Wave counter | The left panel shows `Wave 0 / 20`. After wave 10 it goes on to `Wave 10 / 20 · cleared, ready for next` and Start wave 11 is enabled. The game is not won at wave 10. |
-| Wave 10 and its boss | Console: `td.jump(10)`, then press Start wave 10. The boss (black armour, bone horns, red eyes) walks in after about 20 seconds. The defence kills it before the base. |
+| Wave 10 and its boss | Console: `td.jump(10)`, then press Start wave 10. The preview says "clearing it upgrades the base to 20 HP". The boss (black armour, bone horns, red eyes) walks in after about 20 seconds. The defence kills it before the base. |
+| The upgrade | `td.jump(10)`, `td.hp(7)`, Start wave 10 and let it finish (x2 helps). `Base HP: 7 / 10` becomes `Base HP: 17 / 20`, the message line says the base is upgraded, the castle bursts golden and then looks better than at 7 / 10. Do it again with `td.hp(10)` to get 20 / 20, or `td.hp(1)` to get 11 / 20. |
+| Repair cap | Before the upgrade, `td.hp(10)` shows `Repair (HP full)`. After it (`td.jump(11)`), `td.hp(10)` shows `Repair $20` and you can repair up to 20 / 20. Prices go $20, $30, $40 and carry over the upgrade. |
 | Wave 11 to 19 preview | After `td.jump(11)` the preview reads `Next: wave 11 · 34 enemies`, `16 heavy (x2.9 HP)`, `18 infantry (x2.9 HP)`. Tougher enemies are drawn a little bigger, and their HP bars take longer to empty. |
 | Final wave preview | After `td.jump(20)` the preview reads `Next: FINAL wave 20 · 109 enemies` and the Titan line says `costs 5 base HP if it gets in`. While wave 20 runs it says "The final wave is on its way." |
 | The Titan | `td.jump(20)`, Start wave 20. The Titan walks in after 24 seconds: about 1.6 times as tall as the boss, dark steel armour with gold trim, a gold crown with five spikes, bone horns, big spiked shoulders and a cold blue core in the chest. Its HP bar starts at 9000. |
 | Titan costs 5 HP | `td.jump(20)`, then in the console `td.game.spawnEnemy("titan")` and `td.game.enemies[0].distance = td.game.path.length - 1` (or just let it through with no towers). Base HP drops by 5 and the castle shakes harder than for a normal hit. |
 | Winning | Win wave 20 with the base standing and the VICTORY banner shows `You survived all 20 waves with N / 10 base HP left`. |
-| Castle, every step | Console: `td.hp(10)`, then `td.hp(9)` down to `td.hp(1)`, a few seconds apart. Each step changes something you can see. See "Castle damage states" below. |
+| Castle, every step | Console: `td.hp(10)`, then `td.hp(9)` down to `td.hp(1)`, a few seconds apart. Each step changes something you can see. See "Castle damage states" below. After `td.jump(11)` the base has 20 HP and `td.hp(20)` down to `td.hp(1)` shows the same ten steps, each two HP apart (20 whole, 19 and 18 step 1, ... 1 is step 9, only 0 is destroyed). |
 | Destroyed | `td.hp(0)`. Towers collapse to stumps, walls to rubble lines, the keep to a shell, with fires and thick smoke, and the DEFEAT screen appears. |
 | Repair restores step by step | `td.hp(1)`, then `td.game.money = 5000` and press Repair repeatedly. After each press the newest damage is gone: the fires first, then the collapsed towers and walls come back, up to a whole castle at 10 HP. Prices go $20, $30, $40, ... |
-| Jump commands | `td.jump(1)` to `td.jump(20)` reset the game and get ready for that wave. Up to wave 10 the defence is the suggested plan's wave 10 layout, from 11 on its 30-tower layout. `td.hp(n)` sets the base HP. `td.help()` lists them. |
+| Jump commands | `td.jump(1)` to `td.jump(20)` reset the game and get ready for that wave. Up to wave 10 the defence is the suggested plan's wave 10 layout and the base is 10 / 10, from 11 on it is its 30-tower layout and the base is 20 / 20. `td.hp(n)` sets the base HP between 0 and the current maximum (10 or 20), `td.hp()` reports it. `td.help()` lists them. |
 
 ## Castle damage states
+
+The table is for a base of 10 HP, one step per HP. With a base of 20 HP the same ten steps are spread over 20 HP.
 
 | Base HP | Step | What changes |
 | --- | --- | --- |

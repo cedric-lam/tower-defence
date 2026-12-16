@@ -94,6 +94,8 @@ describe("the next-wave preview", () => {
       expect(preview?.wave, `before wave ${i + 1}`).toBe(i + 1);
 
       const spawned = spawnedByType(game);
+      game.baseMaxHp = 1_000_000; // the wave 10 upgrade must not shrink the immortal base
+      game.baseHp = 1_000_000;
       const promised = new Map<EnemyTypeId, number>();
       for (const c of preview!.counts) promised.set(c.type, (promised.get(c.type) ?? 0) + c.count);
       expect([...spawned].sort(), `wave ${i + 1}`).toEqual([...promised].sort());

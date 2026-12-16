@@ -11,6 +11,7 @@ src/
     waves.ts       The 10 waves as grouped data, the spawn schedule, and the per-wave summary used by the preview
     path.ts        Path validation and distance-to-position lookup
     repair.ts      Price of the next base repair
+    base-condition.ts  How ruined the base is (0 to 10) from its HP and its current maximum
     grid.ts        Tile types derived from the path
     game.ts        Game state, placement, upgrade, sell, repair, waves, win and lose, pause and speed, update(dt)
   render/          Three.js view. Reads game state, never changes it.

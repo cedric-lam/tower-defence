@@ -9,4 +9,5 @@
 - [x] Titan model, bigger look for tougher enemies, damage-based leak handling in the enemy renderer
 - [x] Castle as layers: a visible change at every HP step, destruction at 0 HP, repair restores in reverse
 - [x] Dev server helpers `td.jump`, `td.hp`
+- [x] Base upgrade after wave 10: max HP 20, +10 HP, repair cap, HUD, damage steps scaled to the maximum, `td.hp` and `td.jump` across both maximums, balance re-run, tests
 - [ ] User verifies in a real browser, then merges

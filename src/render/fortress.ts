@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { baseDamageStep } from "../game/base-condition";
 import type { Effects } from "./effects";
 import { KEEP_TOP_FALLS, buildFortressModel, clothGeometry, type FortressModel, type Spot } from "./fortress-model";
 import {
@@ -241,8 +242,9 @@ export class Fortress {
 
   /** Show the damage that goes with this much HP. Cheap to call every frame. */
   setHp(hp: number, maxHp: number): void {
-    const fraction = maxHp > 0 ? Math.min(1, Math.max(0, hp / maxHp)) : 0;
-    const step = Math.round(BASE_DAMAGE_STEPS * (1 - fraction));
+    // The steps scale with the maximum, so the castle is whole at full HP and a ruin at 0 whether the
+    // maximum is 10 or 20.
+    const step = baseDamageStep(hp, maxHp, BASE_DAMAGE_STEPS);
     if (step !== this.step) this.applyStep(step, false);
   }
 
@@ -303,6 +305,17 @@ export class Fortress {
     this.effects.sparkles(at.x, at.y, at.z, 0.45, 26, 0xffd86a);
     this.effects.sparkles(at.x, at.y + 0.2, at.z, 0.35, 12, 0x9dffb0);
     this.effects.ring(at.x, at.y + 0.02, at.z, 0.85, 0xffe27a, 0.6);
+  }
+
+  /** Wave 10 was cleared and the base got its upgrade: a bigger golden burst than a repair. */
+  upgraded(): void {
+    this.repairLeft = BASE_REPAIR_SECONDS * 1.6;
+    this.flagGust = 1;
+    const at = this.worldOf({ x: 0, y: 0.05, z: 0 });
+    this.effects.sparkles(at.x, at.y, at.z, 0.55, 44, 0xffd86a);
+    this.effects.sparkles(at.x, at.y + 0.3, at.z, 0.45, 22, 0xffffff);
+    this.effects.ring(at.x, at.y + 0.02, at.z, 1.1, 0xffe27a, 0.8);
+    this.effects.ring(at.x, at.y + 0.03, at.z, 1.6, 0xfff4c0, 1.1);
   }
 
   /** Stop the shake, flash and glow at once (after a reset). */

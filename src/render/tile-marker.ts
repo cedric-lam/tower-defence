@@ -21,7 +21,7 @@ export class TileMarker {
 
   constructor(scene: THREE.Scene, renderOrder: number) {
     const material = (opacity: number): THREE.MeshBasicMaterial =>
-      new THREE.MeshBasicMaterial({ transparent: true, opacity, depthWrite: false });
+      new THREE.MeshBasicMaterial({ transparent: true, opacity, depthWrite: false, toneMapped: false });
 
     this.tile = new THREE.Mesh(
       new THREE.BoxGeometry(TILE_SIZE, HOVER_HEIGHT, TILE_SIZE),

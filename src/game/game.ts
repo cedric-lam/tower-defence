@@ -5,12 +5,14 @@ import {
   GRID_ROWS,
   MAX_STEP,
   PATH_WAYPOINTS,
+  REPAIR_HP,
   STARTING_MONEY,
   WAVE_CLEAR_BONUS,
 } from "./config";
 import { ENEMY_SPECS, type EnemyTypeId } from "./enemies";
 import { Grid } from "./grid";
 import { Path, type GridPoint } from "./path";
+import { repairPrice } from "./repair";
 import {
   buildCost,
   moveFee,
@@ -123,6 +125,12 @@ export type MoveResult =
     }
   | { readonly ok: false; readonly reason: MoveFailure };
 
+export type RepairFailure = "game_over" | "wave_active" | "enemies_on_map" | "full_hp" | "insufficient_funds";
+
+export type RepairResult =
+  | { readonly ok: true; readonly cost: number; readonly baseHp: number }
+  | { readonly ok: false; readonly reason: RepairFailure };
+
 /** What the next wave will send, taken from the wave data the game spawns from. */
 export interface WavePreview {
   /** The wave number the Start wave button will launch. */
@@ -168,6 +176,13 @@ export type UndoAction =
       readonly index: number;
       /** What the sale paid. Undoing takes exactly this back. */
       readonly refund: number;
+    }
+  | {
+      readonly kind: "repair";
+      /** What the repair cost. Undoing pays exactly this back. */
+      readonly cost: number;
+      /** Base HP the repair gave. Undoing takes it off again. */
+      readonly hp: number;
     };
 
 export type UndoFailure = "game_over" | "wave_active" | "nothing_to_undo";
@@ -206,6 +221,11 @@ export class Game {
   waveActive = false;
   /** How many waves have ended with the base standing. Each paid the wave-clear bonus. */
   wavesCleared = 0;
+  /**
+   * Base repairs bought so far, minus any taken back with undo. It sets the next repair's price.
+   * It only goes back to 0 on reset, so the price keeps climbing for the whole game.
+   */
+  repairsMade = 0;
 
   paused = false;
   speed: GameSpeed = 1;
@@ -447,6 +467,39 @@ export class Game {
     return { ok: true, tower, fee, from: { col: fromCol, row: fromRow } };
   }
 
+  // ---- Repairing the base ----
+
+  /** What the next repair would cost: $20 for the first, then $10 more for each one already bought. */
+  get repairCost(): number {
+    return repairPrice(this.repairsMade);
+  }
+
+  /** Why the base cannot be repaired right now, or null if it can. Changes nothing. */
+  checkRepair(): RepairFailure | null {
+    if (this.isOver) return "game_over";
+    if (this.waveActive) return "wave_active";
+    if (this.enemies.length > 0) return "enemies_on_map";
+    if (this.baseHp >= this.baseMaxHp) return "full_hp";
+    if (this.money < this.repairCost) return "insufficient_funds";
+    return null;
+  }
+
+  /**
+   * Buy back base HP for money, one point per repair, up to the maximum. Only between waves, under the
+   * same quiet-map rule as undo and move. A refused repair changes nothing. A repair can be undone.
+   */
+  repairBase(): RepairResult {
+    const reason = this.checkRepair();
+    if (reason) return { ok: false, reason };
+
+    const cost = this.repairCost;
+    this.money -= cost;
+    this.baseHp = Math.min(this.baseMaxHp, this.baseHp + REPAIR_HP);
+    this.repairsMade += 1;
+    this.record({ kind: "repair", cost, hp: REPAIR_HP });
+    return { ok: true, cost, baseHp: this.baseHp };
+  }
+
   // ---- Undo ----
 
   /**
@@ -464,7 +517,7 @@ export class Game {
   }
 
   /**
-   * Reverse the latest build, upgrade or sale, putting money and towers back exactly as they were.
+   * Reverse the latest build, upgrade, move, sale or repair, putting money and towers back exactly as they were.
    * Actions are undone newest first, so each one finds the game as it left it.
    */
   undo(): UndoResult {
@@ -512,6 +565,13 @@ export class Game {
         this.money -= action.refund;
         break;
       }
+      case "repair": {
+        // Nothing can hurt the base while the map is quiet, so it is still as the repair left it.
+        this.baseHp -= action.hp;
+        this.money += action.cost;
+        this.repairsMade -= 1;
+        break;
+      }
     }
     return { ok: true, action };
   }
@@ -556,6 +616,7 @@ export class Game {
     this.wave = 0;
     this.waveActive = false;
     this.wavesCleared = 0;
+    this.repairsMade = 0;
     this.paused = false;
     this.damageDealt = { arrow: 0, ice: 0, cannon: 0 };
     this.won = false;

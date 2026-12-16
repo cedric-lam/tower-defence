@@ -11,6 +11,13 @@ export const BASE_DAMAGE_PER_ENEMY = 1;
 
 export const STARTING_MONEY = 200;
 
+/** Repairing the base: the first repair costs this much. */
+export const REPAIR_BASE_PRICE = 20;
+/** Each repair already bought raises the next price by this much, for the whole game. */
+export const REPAIR_PRICE_STEP = 10;
+/** Base HP one repair gives back. */
+export const REPAIR_HP = 1;
+
 /** Dollars paid when a wave ends with the base still standing. */
 export const WAVE_CLEAR_BONUS = 50;
 

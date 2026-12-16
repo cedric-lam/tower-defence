@@ -3,6 +3,8 @@ import { isSlowed, type Enemy } from "../game/game";
 import type { EnemyTypeId } from "../game/enemies";
 import {
   COLORS,
+  ENEMY_EMERGE_DISTANCE,
+  ENEMY_EMERGE_FROM,
   ENEMY_FLASH_SECONDS,
   ENEMY_GHOST_SECONDS,
   ENEMY_STYLES,
@@ -232,16 +234,18 @@ export class EnemyRenderer {
     const batch = this.batches.get(enemy.type) as Batch;
     const flashing = state.flash > 0;
     const tint = flashing ? null : isSlowed(enemy) ? FROST_TINT : null;
+    // Just out of the portal an enemy is small and half in the ground, and grows to full size as it walks away.
+    const emerge = smoothstep(0, ENEMY_EMERGE_DISTANCE, enemy.distance);
     this.writeInstance(batch, {
       x: wx,
-      y: PATH_HEIGHT,
+      y: PATH_HEIGHT - 0.12 * (1 - emerge),
       z: wz,
       yaw: state.yaw,
       fall: 0,
       roll: 0,
       phase: (enemy.distance * batch.rig.strideRate + state.offset) * Math.PI * 2,
       swing: 1,
-      size: 1,
+      size: ENEMY_EMERGE_FROM + (1 - ENEMY_EMERGE_FROM) * emerge,
       r: flashing ? FLASH_LEVEL : tint ? tint.r : 1,
       g: flashing ? FLASH_LEVEL : tint ? tint.g : 1,
       b: flashing ? FLASH_LEVEL : tint ? tint.b : 1,

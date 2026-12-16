@@ -85,6 +85,73 @@ export class Effects {
     this.rings.clear();
   }
 
+  /** A flat ring that grows and fades on the ground. */
+  ring(x: number, y: number, z: number, radius: number, color: number, life: number): void {
+    this.rings.spawn(x, y, z, radius, color, life);
+  }
+
+  /** Stone chunks and dust thrown out of a wall that was hit. */
+  debris(x: number, y: number, z: number, count: number, spread: number): void {
+    const p = this.particles;
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, Math.PI * 2);
+      const speed = rand(0.4, 1.3) * spread;
+      p.emit({
+        layer: "solid",
+        x: x + Math.cos(a) * 0.08,
+        y: y + rand(0, 0.12),
+        z: z + Math.sin(a) * 0.08,
+        vx: Math.cos(a) * speed,
+        vy: rand(0.8, 2.0),
+        vz: Math.sin(a) * speed,
+        life: rand(0.45, 0.8),
+        size0: rand(0.03, 0.06),
+        size1: 0.025,
+        color: i % 3 === 0 ? 0x6c727d : i % 3 === 1 ? 0x9ba1ab : 0x4d4a47,
+        gravity: 8,
+      });
+    }
+    for (let i = 0; i < Math.ceil(count / 2); i++) {
+      const a = rand(0, Math.PI * 2);
+      p.emit({
+        layer: "solid",
+        x,
+        y: y + rand(0, 0.1),
+        z,
+        vx: Math.cos(a) * rand(0.2, 0.8) * spread,
+        vy: rand(0.3, 0.9),
+        vz: Math.sin(a) * rand(0.2, 0.8) * spread,
+        life: rand(0.7, 1.2),
+        size0: 0.07,
+        size1: rand(0.2, 0.3),
+        color: 0x8d8a85,
+        drag: 1.6,
+      });
+    }
+  }
+
+  /** Little lights drifting up around something that was just mended. */
+  sparkles(x: number, y: number, z: number, radius: number, count: number, color: number): void {
+    const p = this.particles;
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, Math.PI * 2);
+      const r = rand(0.2, 1) * radius;
+      p.emit({
+        x: x + Math.cos(a) * r,
+        y: y + rand(0, 0.3),
+        z: z + Math.sin(a) * r,
+        vx: rand(-0.05, 0.05),
+        vy: rand(0.35, 0.9),
+        vz: rand(-0.05, 0.05),
+        life: rand(0.7, 1.2),
+        size0: rand(0.025, 0.045),
+        size1: 0.008,
+        color: i % 2 ? color : 0xffffff,
+        drag: 0.4,
+      });
+    }
+  }
+
   /** Cannon shot leaving the barrel: a bright burst, hot sparks and a few puffs of smoke. */
   muzzleBlast(x: number, y: number, z: number, dirX: number, dirZ: number): void {
     const p = this.particles;

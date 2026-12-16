@@ -84,6 +84,10 @@ export class Shape {
     return this;
   }
 
+  get isEmpty(): boolean {
+    return this.parts.length === 0;
+  }
+
   build(): THREE.BufferGeometry {
     const merged = mergeGeometries(this.parts, false);
     if (!merged) throw new Error("A model needs at least one part");

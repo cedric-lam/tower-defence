@@ -47,3 +47,21 @@ The sandbox has no GPU, so absolute fps means nothing. Relative numbers, 28 enem
 | Software raster time per frame | about 52 ms | about 83 ms |
 
 JS time per frame after warm-up: about 1.8 ms average, p99 3 to 5 ms, worst about 6 ms. The scene object count stays constant across waves (no leak). On a real GPU the extra triangles are small. This has not been measured on one.
+
+## Base fortress and spawn portal
+
+`fortress-model.ts` builds the fortress geometry once, split by damage step: `body` is always there, and `stages[k]` holds what appears (`damage`) and what disappears (`intact`) at step k. A step is the base HP scaled to 10 steps (`BASE_DAMAGE_STEPS`), so it still works if the HP maximum changes. `Fortress` toggles mesh visibility, which costs nothing per frame. Smoke, fire and flames switch on at set steps. A hit is a decaying shake of one group plus a red emissive pulse on the shared material. A repair is a gold pulse and rising sparks.
+
+The camera sees the east and south faces, so the gate on the west wall is seen from the courtyard. The south and east walls are low so the courtyard and the gate stay visible. A grass tile hides the lowest part of the south wall.
+
+How the renderer tells events apart without any hook in `Game`: HP up with `repairsMade` up is a repair, HP up otherwise is a reset, HP down with `repairsMade` down is an undone repair (no hit), other HP down is enemies getting in. An enemy id above the newest id seen before is a new arrival, which flares the portal.
+
+`Portal` is a stone ring of twelve blocks, a dark core, four arcs of additive light turning at different speeds, stepped glow discs and a summoning circle on the ground. No textures and no point lights, so no shader recompiles and no extra lighting cost for the rest of the scene.
+
+## Repair
+
+`repairPrice(n) = 20 + 10 * n`, where `n` is `Game.repairsMade`, the repairs bought minus those undone. Checks run in this order: game over, wave running, enemy on the map, HP full, money. The undo record stores the price paid and the HP given, so undo refunds exactly and `repairsMade` goes down by one. Nothing can change the base's HP while the map is quiet, so an undo always finds the base as the repair left it.
+
+## Performance of the base and portal (same sandbox, software GL)
+
+28 enemies and 7 towers on screen: 295 draw calls (about 272 before), about 38.2k triangles (unchanged within noise), 20 shader programs (18 before). JS per frame about 1.5 ms average, 2.8 ms worst over 60 frames. Raster time per frame is unchanged at about 83 ms. The fortress adds about 90 scene objects, all created once.

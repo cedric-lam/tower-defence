@@ -4,17 +4,15 @@ import type { Enemy, Projectile, Tower } from "../game/game";
 import { towerStats } from "../game/towers";
 import { Effects } from "./effects";
 import { EnemyRenderer } from "./enemy-renderer";
+import { Fortress } from "./fortress";
 import { ParticleSystem } from "./particles";
+import { Portal } from "./portal";
 import { ProjectileRenderer, type FireEvent } from "./projectile-renderer";
 import { RangeOverlay } from "./range-overlay";
 import { TileMarker } from "./tile-marker";
 import { createTowerVisual, type TowerVisual } from "./tower-visuals";
 import {
   BARREL_TURN_SPEED,
-  BASE_KEEP_HEIGHT,
-  BASE_KEEP_SIZE,
-  BASE_ROOF_HEIGHT,
-  BASE_ROOF_RADIUS,
   CAMERA_AZIMUTH_DEG,
   CAMERA_DISTANCE,
   CAMERA_ELEVATION_DEG,
@@ -27,7 +25,6 @@ import {
   SCENE_MAX_HEIGHT,
   SELECTION_COLOR,
   SHADOW_MAP_SIZE,
-  START_MARKER_HEIGHT,
   SUN_POSITION,
   TILE_SIZE,
   TONE_EXPOSURE,
@@ -46,6 +43,9 @@ export interface RenderState {
    */
   readonly kills: number;
   readonly baseHp: number;
+  readonly baseMaxHp: number;
+  /** Repairs bought so far. It goes up with a repair, down with its undo, and back to 0 on a reset. */
+  readonly repairsMade: number;
   readonly wave: number;
   readonly paused: boolean;
   readonly speed: number;
@@ -113,12 +113,16 @@ export class IsoRenderer {
 
   private readonly particles: ParticleSystem;
   private readonly effects: Effects;
+  private readonly fortress: Fortress;
+  private readonly portal: Portal;
   private readonly enemies: EnemyRenderer;
   private readonly projectiles: ProjectileRenderer;
   /** Towers that fired since the last frame, collected while syncing towers. */
   private fires: FireEvent[] = [];
-  /** What the game's counters were last frame, to spot kills, leaks and resets. */
-  private previous = { kills: 0, baseHp: 0, wave: 0 };
+  /** What the game's counters were last frame, to spot kills, leaks, repairs and resets. */
+  private previous = { kills: 0, baseHp: 0, wave: 0, repairs: 0 };
+  /** The newest enemy seen so far. Enemy numbers only go up, so anything above it just appeared. */
+  private newestEnemyId = 0;
 
   private readonly hoverMarker: TileMarker;
   private readonly selectionMarker: TileMarker;
@@ -138,7 +142,6 @@ export class IsoRenderer {
 
     this.scene.add(this.pickRoot);
     this.buildLights();
-    this.buildMap();
 
     const place = (col: number, row: number): { x: number; z: number } => ({
       x: this.worldX(col),
@@ -146,6 +149,9 @@ export class IsoRenderer {
     });
     this.particles = new ParticleSystem(this.scene);
     this.effects = new Effects(this.scene, this.particles);
+    this.fortress = new Fortress(this.effects);
+    this.portal = new Portal(this.effects);
+    this.buildMap();
     this.enemies = new EnemyRenderer(this.scene, this.effects, place);
     this.projectiles = new ProjectileRenderer(this.scene, this.effects, place);
 
@@ -190,7 +196,9 @@ export class IsoRenderer {
     this.particles.update(0);
     this.effects.update(0);
 
-    this.renderer.render(this.scene, this.camera);
+    this.fortress.update(0);
+    this.portal.update(0);
+    this.fortress.withEveryDamageShown(() => this.renderer.render(this.scene, this.camera));
 
     for (const dummy of dummies) this.scene.remove(dummy);
     this.particles.clear();
@@ -207,17 +215,38 @@ export class IsoRenderer {
     // Animation and effects run on game time: they stop when paused and run twice as fast at x2.
     const dt = state.paused ? 0 : realDt * state.speed;
 
-    // A reset is the only time the kill count or the wave number goes down, or the base heals.
-    const reset =
-      state.kills < this.previous.kills ||
-      state.wave < this.previous.wave ||
-      state.baseHp > this.previous.baseHp;
-    const leaks = reset ? 0 : Math.max(0, this.previous.baseHp - state.baseHp);
+    // The base only gains HP in two ways: a repair (which also counts one more repair) or a reset.
+    // It only loses HP to enemies getting through, or to taking a repair back (which counts one fewer).
+    const healed = state.baseHp > this.previous.baseHp;
+    const repaired = healed && state.repairsMade > this.previous.repairs;
+    const reset = state.kills < this.previous.kills || state.wave < this.previous.wave || (healed && !repaired);
+    const repairTaken = state.repairsMade < this.previous.repairs && state.baseHp < this.previous.baseHp;
+    const leaks = reset || repairTaken ? 0 : Math.max(0, this.previous.baseHp - state.baseHp);
     if (reset) {
       this.particles.clear();
       this.effects.clear();
+      this.fortress.settle();
+      this.portal.settle();
     }
-    this.previous = { kills: state.kills, baseHp: state.baseHp, wave: state.wave };
+    this.previous = {
+      kills: state.kills,
+      baseHp: state.baseHp,
+      wave: state.wave,
+      repairs: state.repairsMade,
+    };
+
+    // The base shows its damage, reacts to what just happened, and the portal flares for new arrivals.
+    this.fortress.setHp(state.baseHp, state.baseMaxHp);
+    if (leaks > 0) this.fortress.hit(leaks);
+    if (repaired) this.fortress.repaired();
+    let arrivals = 0;
+    let newest = reset ? 0 : this.newestEnemyId;
+    for (const enemy of state.enemies) {
+      if (enemy.id > this.newestEnemyId) arrivals += 1;
+      if (enemy.id > newest) newest = enemy.id;
+    }
+    this.newestEnemyId = newest;
+    if (arrivals > 0 && !reset) this.portal.emerge(arrivals);
 
     this.fires = [];
     this.syncTowers(state.towers, realDt, dt);
@@ -235,6 +264,8 @@ export class IsoRenderer {
     );
     this.enemies.update(state.enemies, dt, leaks, reset);
     this.projectiles.update(state.projectiles, dt, reset, this.fires);
+    this.fortress.update(dt);
+    this.portal.update(dt);
     this.effects.update(dt);
     this.particles.update(dt);
     this.renderer.render(this.scene, this.camera);
@@ -386,60 +417,24 @@ export class IsoRenderer {
       }
     }
 
-    this.buildStartMarker();
-    this.buildBase();
+    this.buildPortal();
+    this.buildFortress();
   }
 
-  private buildStartMarker(): void {
+  /** The spawn portal stands on the start tile. Its click target carries the tile, so hovering it still works. */
+  private buildPortal(): void {
     const { col, row } = this.grid.start;
-    const marker = new THREE.Mesh(
-      new THREE.BoxGeometry(TILE_SIZE * 0.8, START_MARKER_HEIGHT, TILE_SIZE * 0.8),
-      new THREE.MeshStandardMaterial({ color: COLORS.startMarker }),
-    );
-    marker.position.set(
-      this.worldX(col),
-      PATH_HEIGHT + START_MARKER_HEIGHT / 2,
-      this.worldZ(row),
-    );
-    marker.receiveShadow = true;
-    this.tagTile(marker, col, row);
-    this.pickRoot.add(marker);
+    this.portal.root.position.set(this.worldX(col), PATH_HEIGHT, this.worldZ(row));
+    this.tagTile(this.portal.root, col, row);
+    this.pickRoot.add(this.portal.root);
   }
 
-  private buildBase(): void {
+  /** The fortress stands on the base tile. */
+  private buildFortress(): void {
     const { col, row } = this.grid.base;
-    const x = this.worldX(col);
-    const z = this.worldZ(row);
-
-    const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(TILE_SIZE * 0.9, START_MARKER_HEIGHT, TILE_SIZE * 0.9),
-      new THREE.MeshStandardMaterial({ color: COLORS.basePad }),
-    );
-    pad.position.set(x, PATH_HEIGHT + START_MARKER_HEIGHT / 2, z);
-    pad.receiveShadow = true;
-    this.tagTile(pad, col, row);
-    this.pickRoot.add(pad);
-
-    const baseY = PATH_HEIGHT + START_MARKER_HEIGHT;
-    const keep = new THREE.Mesh(
-      new THREE.BoxGeometry(BASE_KEEP_SIZE, BASE_KEEP_HEIGHT, BASE_KEEP_SIZE),
-      new THREE.MeshStandardMaterial({ color: COLORS.baseKeep }),
-    );
-    keep.position.set(x, baseY + BASE_KEEP_HEIGHT / 2, z);
-    keep.castShadow = true;
-    keep.receiveShadow = true;
-    this.tagTile(keep, col, row);
-    this.pickRoot.add(keep);
-
-    const roof = new THREE.Mesh(
-      new THREE.ConeGeometry(BASE_ROOF_RADIUS, BASE_ROOF_HEIGHT, 4),
-      new THREE.MeshStandardMaterial({ color: COLORS.baseRoof }),
-    );
-    roof.rotation.y = Math.PI / 4;
-    roof.position.set(x, baseY + BASE_KEEP_HEIGHT + BASE_ROOF_HEIGHT / 2, z);
-    roof.castShadow = true;
-    this.tagTile(roof, col, row);
-    this.pickRoot.add(roof);
+    this.fortress.root.position.set(this.worldX(col), PATH_HEIGHT, this.worldZ(row));
+    this.tagTile(this.fortress.root, col, row);
+    this.pickRoot.add(this.fortress.root);
   }
 
   // ---- Towers ----

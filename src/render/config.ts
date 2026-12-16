@@ -3,10 +3,6 @@ export const COLORS = {
   groundA: 0x6aa84f,
   groundB: 0x5c9644,
   path: 0xd9c08a,
-  startMarker: 0x3fbf6f,
-  basePad: 0x4a7bd1,
-  baseKeep: 0x9aa5b5,
-  baseRoof: 0xc0392b,
   hpBarBack: 0x1a1a1a,
   hpBarFill: 0x58d05f,
   hpBarLow: 0xe04b3a,
@@ -27,12 +23,57 @@ export const PATH_HEIGHT = 0.12;
 /** Tile boxes are slightly smaller than 1 so a thin gap shows between them. */
 export const TILE_SIZE = 0.97;
 
-export const START_MARKER_HEIGHT = 0.03;
+/** The base fortress. Colours are for the models, the rest is timing and thresholds. */
+export const BASE_COLORS = {
+  stone: 0x9ba1ab,
+  stoneLight: 0xbcc1c9,
+  stoneDark: 0x6c727d,
+  floor: 0xa89e88,
+  wood: 0x6e4c2c,
+  woodDark: 0x4a3220,
+  iron: 0x3a3f48,
+  roof: 0x2f5fb0,
+  roofDark: 0x234a8e,
+  gold: 0xe0b44c,
+  cloth: 0x2f5fb0,
+  crack: 0x2a2c32,
+  scorch: 0x3b3533,
+  char: 0x2e2a2c,
+  flame: 0xff8a2a,
+  flameCore: 0xffd666,
+} as const;
 
-export const BASE_KEEP_SIZE = 0.62;
-export const BASE_KEEP_HEIGHT = 0.75;
-export const BASE_ROOF_RADIUS = 0.5;
-export const BASE_ROOF_HEIGHT = 0.4;
+/** The fortress shows damage in this many steps (the base's HP scaled to this range). */
+export const BASE_DAMAGE_STEPS = 10;
+/** A hit on the base: how long it shakes and flashes, and how far it shakes (world units). */
+export const BASE_HIT_SECONDS = 0.5;
+export const BASE_HIT_SHAKE = 0.03;
+export const BASE_HIT_FLASH = 0.6;
+/** A repair: how long the base glows. */
+export const BASE_REPAIR_SECONDS = 0.8;
+/** Smoke starts at this many damage steps, and gets thicker with each one after it. */
+export const BASE_SMOKE_FROM = 5;
+
+/** The spawn portal. */
+export const PORTAL_COLORS = {
+  stone: 0x3f3a4d,
+  stoneLight: 0x514b63,
+  slab: 0x2d2a38,
+  rune: 0xb98cff,
+  core: 0x07030d,
+  swirlA: 0x7a35e0,
+  swirlB: 0xb066ff,
+  swirlC: 0x4a1fa8,
+  mist: 0x3a1c78,
+  mote: 0xcfa8ff,
+  horn: 0x23202b,
+} as const;
+/** How fast the swirl turns (radians per second) and how long the portal flares when an enemy appears. */
+export const PORTAL_SWIRL_SPEED = 0.9;
+export const PORTAL_FLARE_SECONDS = 0.45;
+/** An enemy grows from this fraction of its size over its first tiles of walking, so it seems to step out of the portal. */
+export const ENEMY_EMERGE_FROM = 0.35;
+export const ENEMY_EMERGE_DISTANCE = 0.45;
 
 /**
  * Look of each enemy type. `body` is the colour that identifies the type (the HUD preview uses it

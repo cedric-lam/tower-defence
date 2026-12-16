@@ -4,12 +4,14 @@ import type {
   MoveResult,
   PlacementFailure,
   PlacementResult,
+  RepairFailure,
   SellResult,
   Tower,
   UndoAction,
   UpgradeFailure,
   UpgradeResult,
 } from "../game/game";
+import { REPAIR_PRICE_STEP } from "../game/config";
 import { ENEMY_SPECS } from "../game/enemies";
 import { ENEMY_STYLES } from "../render/config";
 import {
@@ -96,6 +98,7 @@ export class Hud {
   private readonly pauseButton = button("btn-pause", "Pause", "secondary");
   private readonly speed1Button = button("btn-speed-1", "x1", "secondary");
   private readonly speed2Button = button("btn-speed-2", "x2", "secondary");
+  private readonly repairButton = button("btn-repair", "Repair $20", "secondary");
   private readonly undoButton = button("btn-undo", "Undo", "secondary");
   private readonly undoHint = div("undo-hint");
   private readonly rangesButton = button("btn-ranges", "Ranges: off", "secondary");
@@ -261,6 +264,10 @@ export class Hud {
       this.speed2Button.blur();
     });
 
+    this.repairButton.addEventListener("click", () => {
+      this.reportRepair(this.game.repairBase());
+      this.repairButton.blur();
+    });
     this.undoButton.addEventListener("click", () => {
       this.reportUndo(this.game.undo());
       this.undoButton.blur();
@@ -286,11 +293,13 @@ export class Hud {
     top.append(this.startButton);
     const speed = div("", "controls-row");
     speed.append(this.pauseButton, this.speed1Button, this.speed2Button);
+    const repair = div("", "controls-row");
+    repair.append(this.repairButton);
     const tools = div("", "controls-row");
     tools.append(this.undoButton, this.rangesButton);
     const test = div("", "controls-row");
     test.append(spawn, reset);
-    root.append(top, this.previewBox, speed, tools, this.undoHint, test);
+    root.append(top, this.previewBox, speed, repair, tools, this.undoHint, test);
     return root;
   }
 
@@ -364,6 +373,35 @@ export class Hud {
     }
   }
 
+  private repairFailureText(reason: RepairFailure): string {
+    const game = this.game;
+    switch (reason) {
+      case "full_hp":
+        return `The base is already at full HP (${game.baseHp} / ${game.baseMaxHp}).`;
+      case "insufficient_funds":
+        return `Not enough money: repair costs $${game.repairCost}, you have $${game.money}.`;
+      case "wave_active":
+        return "Can't repair the base while a wave is running.";
+      case "enemies_on_map":
+        return "Can't repair the base while an enemy is on the map.";
+      case "game_over":
+        return "The game is over. Press Play again to start a new game.";
+    }
+  }
+
+  private reportRepair(result: ReturnType<Game["repairBase"]>): void {
+    const game = this.game;
+    if (!result.ok) {
+      this.showMessage(this.repairFailureText(result.reason), "error");
+      return;
+    }
+    const next = game.baseHp >= game.baseMaxHp ? "" : ` Next repair $${game.repairCost}.`;
+    this.showMessage(
+      `Base repaired: +1 HP for $${result.cost}. Base HP ${game.baseHp} / ${game.baseMaxHp}.${next}`,
+      "ok",
+    );
+  }
+
   private undoFailureText(reason: "game_over" | "wave_active" | "nothing_to_undo"): string {
     switch (reason) {
       case "wave_active":
@@ -407,6 +445,12 @@ export class Hud {
           "ok",
         );
         break;
+      case "repair":
+        this.showMessage(
+          `Undid repair: base HP is ${this.game.baseHp} / ${this.game.baseMaxHp} again, +$${action.cost} refunded. Next repair $${this.game.repairCost}.`,
+          "ok",
+        );
+        break;
     }
   }
 
@@ -421,6 +465,8 @@ export class Hud {
         return `move ${TOWER_SPECS[action.type].name} (${action.from.col},${action.from.row}) to (${action.to.col},${action.to.row})`;
       case "sell":
         return `sell ${TOWER_SPECS[action.tower.type].name} (${action.tower.col},${action.tower.row})`;
+      case "repair":
+        return `repair base (+${action.hp} HP, $${action.cost})`;
     }
   }
 
@@ -634,6 +680,8 @@ export class Hud {
     this.speed1Button.classList.toggle("active", game.speed === 1);
     this.speed2Button.classList.toggle("active", game.speed === 2);
 
+    this.updateRepairButton();
+
     const next = game.nextUndo;
     this.undoButton.disabled = !game.canUndo;
     if (next) setText(this.undoHint, `Undo: ${this.describeUndo(next)}`);
@@ -643,6 +691,30 @@ export class Hud {
 
     setText(this.rangesButton, this.showRanges ? "Ranges: on" : "Ranges: off");
     this.rangesButton.classList.toggle("active", this.showRanges);
+  }
+
+  /** The button always shows the price of the next repair, and says why it cannot be used when it cannot. */
+  private updateRepairButton(): void {
+    const game = this.game;
+    const price = game.repairCost;
+    const refusal = game.checkRepair();
+    let label = `Repair $${price}`;
+    let hint = `Pay $${price} to give the base 1 HP back. Each repair costs $${REPAIR_PRICE_STEP} more than the one before.`;
+    if (refusal === "full_hp") {
+      label = "Repair (HP full)";
+      hint = "The base is at full HP.";
+    } else if (refusal === "wave_active" || refusal === "enemies_on_map") {
+      label = `Repair $${price} (locked)`;
+      hint = "The base can only be repaired while no wave is running and no enemy is on the map.";
+    } else if (refusal === "game_over") {
+      label = "Repair (game over)";
+      hint = "The game is over.";
+    } else if (refusal === "insufficient_funds") {
+      hint = `Not enough money: repair costs $${price}, you have $${game.money}.`;
+    }
+    setText(this.repairButton, label);
+    this.repairButton.title = hint;
+    this.repairButton.classList.toggle("unaffordable", refusal !== null);
   }
 
   private updateBanner(): void {

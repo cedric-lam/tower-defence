@@ -1,10 +1,10 @@
 # Visual polish: requirements
 
-Scope: `src/render/` only. No change to `src/game/`, `tests/`, balance or numbers.
+Scope: `src/render/`, plus one game feature added later on this branch (base repair, see "Addition 2"). Everything else in `src/game/`, balance and numbers is unchanged.
 
 ## Acceptance
 
-1. `src/game` and `tests` are byte-identical to `main` (hash `2bcffa6e1cdcab40`). All 201 tests pass.
+1. For the first pass, `src/game` and `tests` were byte-identical to `main` (hash `2bcffa6e1cdcab40`) and all 201 tests passed. Addition 2 changes them on purpose.
 2. No external assets. All models are built from Three.js primitives.
 3. Towers
    - Arrow: wooden body, tiled roof, crossbow on top that recoils on each shot.
@@ -44,3 +44,36 @@ Use a running game (`npm run dev`, then http://localhost:5173). Use Start wave a
 | Cannon explosion | Shells burst with fire, sparks and a shock ring where the target stood. |
 | Ice frost burst | Ice hits give a blue burst with a ring. |
 | Pause and speed | While paused, walking and particles freeze. At x2 everything runs at double speed. |
+
+## Addition 1: base and spawn point (render only)
+
+1. The base is a small stone fortress: walls, a gate in the west wall facing the path, four towers with roofs, a keep with a waving banner, torches.
+2. When an enemy gets in, the fortress shakes, flashes and throws stones, and the banner whips.
+3. It shows damage as HP drops: cracks, broken battlements, torn banners, scorched roofs, then smoke and fire at low HP. Undoing a repair brings the damage back.
+4. When repaired it glows and golden sparks rise. The damage steps back.
+5. The spawn point is a dark stone portal with a swirling void, a summoning circle on the ground and a little mist. It flares when an enemy appears, and the enemy grows out of it over its first half tile.
+6. Hovering and clicking the base and start tiles works as before.
+
+## Addition 2: repair the base (game logic)
+
+1. A Repair button in the HUD shows the price of the next repair. First repair $20, each one after costs $10 more.
+2. One repair gives +1 base HP, up to the 10 HP maximum.
+3. The price depends on the repairs bought. It keeps rising for the whole game and only resets on Reset.
+4. Only while no wave runs and no enemy is on the map (same lock as Undo and Move), and not after a win or a loss.
+5. Refused with a clear message when HP is full or money is short, and with a different one while locked. A refusal changes nothing.
+6. A repair is recorded in undo. Undo removes the HP, refunds exactly what was paid and the next price goes back down.
+7. Rules live in `src/game/` (`repairBase()`, `repair.ts`) with tests in `tests/game/repair.test.ts`. The suggested plan still wins with the same budgets (200, 95, 123, 121, 155, 204, 255, 358, 350, 450).
+
+## Verification: base, spawn point and repair
+
+| Item | How to check |
+| --- | --- |
+| Fortress | Look at the bottom-right of the path. Stone walls, a gate on the west wall (seen from inside), four blue-roofed towers, a keep with a waving banner, flickering torches. |
+| Hit reaction | Press Spawn enemy (Space) and let it walk to the end, or let a wave leak. The fortress shakes and flashes red for half a second, stones fly, a red ring spreads. |
+| Damage by HP | Let enemies through one at a time, or set `td.game.baseHp = N` in the console of a dev build. 9 HP: first crack and soot. 8 HP: another cracked tower, the outer flag piece frays. 7 HP: keep cracks, first battlement breaks. 6 HP: gate banners torn. 5 HP: keep roof scorched and smoke starts. 4 HP: roof burns, flames. 3 HP: one tower loses its roof. 2 HP: gate banners gone, more fire and smoke. 1 HP: second roof lost, flag a rag. |
+| Portal | At the top-left of the path: dark ring with a swirling purple core, a glowing circle on the ground, mist drifting east, small lights lifting off the ring. |
+| Enemy emerging | Press Spawn enemy. The portal flares with a ring and a puff of mist, and the enemy grows from small to full size over its first half tile. |
+| Repair button | Right panel, under the speed buttons. It reads `Repair $20` when usable, `Repair (HP full)` at 10 HP, `Repair $N (locked)` during a wave or with an enemy on the map. Greyed when it can't be used. Hover for the reason. |
+| Price | After losing 3 HP: Repair shows $20, then $30, then $40. The message says `Next repair $...`. The price stays up after the wave ends and after you lose HP again. Reset sets it back to $20. |
+| Refusals | At full HP: "The base is already at full HP". With less money than the price: "Not enough money: repair costs $30, you have $25". During a wave or with an enemy on the map: "Can't repair the base while ...". Money and HP don't change. |
+| Undo | After a repair the line under Undo says `Undo: repair base (+1 HP, $30)`. Press Undo: HP drops 1, money comes back exactly, the Repair button shows the lower price again, the damage marks return. Starting a wave makes the repair final. |

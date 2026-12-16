@@ -28,7 +28,7 @@ The suggested plan stops the Titan every time, with the fixed step and with ten 
 
 For each wave 11 to 19 I measured the largest `hpScale` the plan's layout at that moment holds with no leaks (a "capacity" run on a fresh arena). Waves 11 to 15 start at about half of that capacity and rise towards it, so the first ones are forgiving. Waves 16 to 19 sit at or just over the capacity, so a few enemies leak. Then a random search over the scales of waves 14 to 20 picked the set that is in the game. It was tuned against a 10 HP base: the plan without repairs had to win with 1 to 4 HP, and the plan with repairs with at least 8.
 
-The base upgrade came afterwards and I did not retune the waves for it. Their leaks are the same, so the upgrade shows up as extra margin, see below.
+The base upgrade came afterwards and made the late game too easy. Waves 16 to 19 were then raised, see "Retuning waves 16 to 19" below.
 
 ## The base upgrade
 
@@ -39,32 +39,41 @@ Clearing wave 10 with the base standing raises the base's maximum HP from 10 to 
 - The castle's damage step is worked out from the fraction of HP left: `baseDamageStep(hp, maxHp, 10)` in `src/game/base-condition.ts`. With 10 max HP each HP is a step. With 20 each two HP is. The two ends are exact: step 0 only at full HP, step 10 only at 0. So 7 / 10 (step 3) becomes 17 / 20 (step 2): the castle looks better at the moment of the upgrade, and a golden burst plays.
 - The upgrade moves no money, so the budgets are the same as before it.
 
-### What the upgrade did to the balance
+### Retuning waves 16 to 19 for the 20 HP base
 
-Leaks only cost HP in waves 16 (3) and 18 (4). Those 7 HP now come off 20.
+With the upgrade the plan without repairs ended with 13 / 20 instead of the 1 to 4 / 10 it was tuned for. Waves 16 to 19 got a higher HP multiplier. Waves 1 to 15, wave 20 and the Titan are unchanged (9000 HP, costs 5).
 
-| Run | Before the upgrade | With the upgrade |
+| Wave | Before | Now |
 | --- | --- | --- |
-| Plan, never repairing | wins with 3 / 10 | wins with 13 / 20 |
-| Plan, repairing with spare money (6 repairs, $270, before wave 20) | wins with 9 / 10 | wins with 19 / 20 |
-| Plan, ten sets of uneven frame times, with repairs | all win, at least 6 HP | all win with 20 / 20 |
-| Plan, ten sets of uneven frame times, no repairs | not run | all win with 13 to 19 / 20 |
+| 16 (everything) | x5.8 | x6.1 |
+| 17 (armoured column) | x5.0 | x5.4 |
+| 18 (two fast rushes) | x5.3 | x5.4 |
+| 19 (last wave before the finale) | x5.8 | x6.0 |
 
-The Titan is stopped in every run. If it did get through it would cost 5 of 20.
+I found them with a random search over about 3100 candidates in two rounds. A candidate had to pass all of these: the plan without repairs wins with 5 to 8 HP, the plan with repairs ends with at least 12, stopping the shopping after wave 16 loses even with repairs, and six sets of uneven frame times win with repairs. All four multipliers had to go up. In the stricter second round only two candidates passed, and I picked the one whose uneven-frame runs were safest.
+
+| Run | After the upgrade, before the retune | Now |
+| --- | --- | --- |
+| Plan, never repairing | wins with 13 / 20 | wins with **8 / 20** |
+| Plan, repairing with spare money | wins with 19 / 20 (6 repairs, $270) | wins with **13 / 20** (5 repairs, $200, before wave 20) |
+| HP lost in waves 16 to 19 | 3 (w16) + 4 (w18) = 7 | 5 (w16) + 1 (w18) + 6 (w19) = 12 |
+| Uneven frame times, with repairs (10 runs) | all win with 20 / 20 | all win with 9 to 20 / 20 |
+| Uneven frame times, no repairs (10 runs) | all win with 13 to 19 / 20 | all win with 4 to 13 / 20 |
+
+The Titan wave still leaks nothing and the Titan is stopped in every run. If it got through it would cost 5 of 20.
 
 Stopping the shopping after wave N (the plan stops there, the player keeps playing):
 
-| Stopped after wave | Before, with repairs | Now, with repairs | Before, no repairs | Now, no repairs |
+| Stopped after wave | Before the retune, repairs | Now, repairs | Before the retune, no repairs | Now, no repairs |
 | --- | --- | --- | --- | --- |
-| 10 | lost at 14 | lost at 15 | lost at 13 | lost at 14 |
-| 12 | lost at 16 | lost at 16 | lost at 15 | lost at 16 |
-| 14 | lost at 16 | lost at 18 | lost at 16 | lost at 18 |
-| 16 | lost at 19 | wins with 7 / 20 | lost at 18 | lost at 19 |
-| 18 | wins with 5 / 10 | wins with 15 / 20 | lost at 19 | wins with 4 / 20 |
+| 10 | lost at 15 | lost at 15 | lost at 14 | lost at 14 |
+| 12 | lost at 16 | lost at 16 | lost at 16 | lost at 16 |
+| 14 | lost at 18 | lost at 18 | lost at 18 | lost at 17 |
+| 16 | wins with 7 / 20 | **lost at 19** | lost at 19 | lost at 18 |
+| 17 | wins with 11 / 20 | **lost at 19** | lost at 19 | lost at 19 |
+| 18 | wins with 15 / 20 | wins with 11 / 20 | wins with 4 / 20 | lost at 20 |
 
-So the upgrade buys the player about one wave in the middle of the table, and from wave 16 on it makes the last purchases optional if the player repairs. Stopping at wave 10, 12 or 14 still loses.
-
-The consequence to be aware of: the no-repair run is no longer tight. It ends with 13 / 20 where I had designed it to end with 1 to 4. If you want that back, waves 16 to 19 need a higher multiplier or a bigger escort, and I would retune them with the same search. I have not done that without being asked.
+Stopping after wave 16 loses again even with repairs, and stopping after 18 can still win.
 
 ## Moving
 
@@ -72,7 +81,7 @@ Relocating towers is allowed and costs 10%, but I could not find a move that hel
 
 ## Economy
 
-Bounties and the $50 wave bonus are unchanged. Waves 11 to 19 pay $258 to $820 (about $520 on average, less than wave 10's $686), and the plan spends all but $70 of it each wave. Going into wave 20 it holds $883, less than two waves of income. The price of the next repair rises with every repair bought, so a player who repairs a lot pays for it.
+Bounties and the $50 wave bonus are unchanged. Waves 11 to 19 pay $258 to $739 (about $510 on average, less than wave 10's $686), and the plan spends all but $74 of it each wave. Going into wave 20 it holds $738, less than two waves of income. The waves with leaks pay less, because an enemy that gets in pays no bounty. The price of the next repair rises with every repair bought, so a player who repairs a lot pays for it.
 
 | Wave | Enemies | HP x | Money at start | Spent on towers | Repairs | Earned (bounties + $50) | Base HP lost | Base HP after (no repairs / with repairs) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -91,15 +100,15 @@ Bounties and the $50 wave bonus are unchanged. Waves 11 to 19 pay $258 to $820 (
 | 13 | 18 heavy, 30 fast, 22 infantry | 2.7 | $311 | $275 | - | $498 | 0 | 20 / 20 |
 | 14 | 26 heavy, 14 infantry | 4.3 | $534 | $490 | - | $496 | 0 | 20 / 20 |
 | 15 | 64 fast, 10 heavy | 4.5 | $540 | $480 | - | $392 | 0 | 20 / 20 |
-| 16 | 28 infantry, 20 heavy, 44 fast | 5.8 | $452 | $410 | - | $549 | 3 | 17 / 17 |
-| 17 | 32 heavy, 22 infantry | 5 | $591 | $575 | - | $618 | 0 | 17 / 17 |
-| 18 | 98 fast, 22 heavy, 20 infantry | 5.3 | $634 | $610 | - | $694 | 4 | 13 / 13 |
-| 19 | 32 infantry, 30 heavy, 64 fast | 5.8 | $718 | $655 | - | $820 | 0 | 13 / 13 |
-| 20 | 30 infantry, 26 heavy, 52 fast, 1 titan | 3.1 | $883 | $545 | 6 ($270) | $1116 | 0 | 13 / 19 |
+| 16 | 28 infantry, 20 heavy, 44 fast | 6.1 | $452 | $410 | - | $519 | 5 | 15 / 15 |
+| 17 | 32 heavy, 22 infantry | 5.4 | $561 | $535 | - | $618 | 0 | 15 / 15 |
+| 18 | 98 fast, 22 heavy, 20 infantry | 5.4 | $644 | $570 | - | $739 | 1 | 14 / 14 |
+| 19 | 32 infantry, 30 heavy, 64 fast | 6 | $813 | $805 | - | $730 | 6 | 8 / 8 |
+| 20 | 30 infantry, 26 heavy, 52 fast, 1 titan | 3.1 | $738 | $475 | 5 ($200) | $1116 | 0 | 8 / 13 |
 
-no repairs: WON with 13 HP, $1454 left; with repairs: WON with 19 HP, $1184 left
+no repairs: WON with 8 HP, $1379 left; with repairs: WON with 13 HP, $1179 left
 
-"Spent on towers" is the plan's shopping. Repairs only appear in wave 20 because the plan buys repairs with money it cannot spend on its list yet, and that is only the case before the last wave. A player can repair earlier, at the cost of towers. Wave 18 is the cliff: its 98 fast enemies cost 4 HP at a multiplier of 5.3 and 6 HP a little above it. "Base HP after" is out of 10 up to wave 9 and out of 20 from wave 10 on.
+"Spent on towers" is the plan's shopping. Repairs only appear before wave 20 because the plan buys repairs with money it cannot spend on its list yet, and that is only the case before the last wave. A player can repair earlier, at the cost of towers. A player can repair earlier, at the cost of towers. Waves 16 and 19 are where it hurts. The enemies that get in come from the fast swarms. "Base HP after" is out of 10 up to wave 9 and out of 20 from wave 10 on.
 
 ## Base damage for any enemy
 
@@ -113,6 +122,29 @@ The step comes from the fraction of HP left, so the castle is whole at full HP a
 
 The camera looks from the south-east, so the south and east walls are the ones you see falling and the gate in the west wall is seen from the courtyard.
 
+## Terrain
+
+The map used to be 80 separate boxes. It is now two merged meshes plus a few instanced ones, in `terrain.ts` and `terrain-scatter.ts`.
+
+- **Grass.** Each tile is a dirt block with a grass lip made of 3 x 3 patches. The tile gets one of six greens, a soft checker keeps neighbours apart, and every patch varies a little in tone and height. The middle patch is flat so a tower stands level.
+- **Road.** Paving stones on dark mortar, nine to a tile, each a slightly different tan. The lane the enemies walk is lighter and a little worn down. Every tile except the first and the last carries a brown arrowhead pointing the way the enemies walk, found by following the road from the start tile. Stones stand along every road edge that meets grass.
+- **Details.** Grass tufts, flowers, small stones, bushes and a few pines, each kind one instanced mesh (the trunks are separate so the green tint does not stain them). A tile's details are hidden while a tower stands on it and while the pointer is over it with a tower selected, so the placement highlight and the range ring are fully visible. Trees stay off the tiles next to the portal and the castle.
+- **Picking.** One invisible box per tile is what the pointer hits. The visible terrain is never picked, so clicking and hovering work as before.
+- Everything is made from the same primitives and vertex colours as the rest. No textures or other assets, and the same tile always looks the same.
+
 ## Performance
 
-Software GL, so absolute fps means nothing. 30 towers at level 3, 28 enemies and the Titan on screen: about 820 draw calls, 108k triangles, JS time per frame 2.8 ms on average and 4.3 ms at worst. With the castle burning (4 HP) there are about 45 more draw calls and with it destroyed the numbers are about the same as pristine. The castle adds about 100 scene objects, all built once. I have not measured on a real GPU.
+Software GL, so absolute fps means nothing. Draw calls and triangles come from `renderer.info` and count the shadow pass as well.
+
+| | Before the terrain | After the terrain |
+| --- | --- | --- |
+| Empty board, draw calls | 214 | **68** |
+| Empty board, triangles | 8.9k | 38.9k |
+| Wave 20 scene (30 towers, 28 enemies, the Titan), draw calls | 807 | **657** |
+| Wave 20 scene, triangles | 121.9k | 152.1k |
+| Wave 20 scene, JS per frame (average / worst) | 3.2 / 4.5 ms | 2.95 / 4.5 ms |
+| Shader programs | 20 | 20 |
+
+The 80 tile meshes (160 draws with the shadow pass) became a handful, so there are 146 to 150 fewer draw calls. The triangle count is higher by about 30k, mostly the patches, the pavers and the details. I have not measured on a real GPU.
+
+With the castle burning (4 HP) there are about 45 more draw calls, and with it destroyed the numbers are about the same as pristine.

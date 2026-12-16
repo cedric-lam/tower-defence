@@ -27,6 +27,9 @@ src/
     fortress-model.ts The base fortress geometry as layers, each drawn from one damage step to another (walls collapse, roofs slump and burn, down to a ruin)
     fortress.ts    The base: damage by HP, hit shake and flash, repair glow, flag, torches, smoke and fire
     portal.ts      The spawn portal: stone gate, swirling void, summoning circle, mist, flare when an enemy appears
+    terrain.ts     The ground and the road as merged meshes (grass patches, paving stones, direction arrows), and one invisible box per tile for picking
+    terrain-scatter.ts Instanced tufts, flowers, stones, bushes, trees and road-edge stones, hidden per tile
+    terrain-noise.ts Repeatable per-tile random numbers
     tile-marker.ts   Highlighted tile with a range ring (hover and selection)
     range-overlay.ts Every tower's range at once (the Ranges toggle)
   dev-tools.ts     Dev server only: td.jump(wave), td.hp(n), td.help() for checking by hand. Not in the production build.

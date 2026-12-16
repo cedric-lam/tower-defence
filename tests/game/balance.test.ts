@@ -219,10 +219,10 @@ describe("the boss is a real fight", () => {
 });
 
 describe("the suggested plan wins all 20 waves", () => {
-  it("wins with repairs, ending with most of the base back, and the exact budget before every wave", () => {
+  it("wins with repairs, comfortably (at least 12 of 20), and the exact budget before every wave", () => {
     const report = playGame(SUGGESTED_PLAN, { repairs: true });
     expect(report.won).toBe(true);
-    expect(report.baseHp).toBeGreaterThanOrEqual(8);
+    expect(report.baseHp).toBeGreaterThanOrEqual(12);
     expect(report.waves).toHaveLength(20);
     expect(report.waves.map((w) => w.moneyBefore)).toEqual([...SUGGESTED_BUDGETS]);
   });
@@ -232,22 +232,24 @@ describe("the suggested plan wins all 20 waves", () => {
     for (const wave of report.waves.slice(0, 15)) expect(wave.leaks, `wave ${wave.wave}`).toBe(0);
   });
 
-  it("only starts to lose base HP in the late waves, and the Titan does not get through", () => {
-    const report = playGame(SUGGESTED_PLAN);
-    const leaking = report.waves.filter((w) => w.leaks > 0).map((w) => w.wave);
-    expect(leaking.length).toBeGreaterThan(0);
-    expect(Math.min(...leaking)).toBeGreaterThanOrEqual(16);
-    expect(report.waves[19].leaks).toBe(0);
-  });
-
-  it("can be won without ever repairing: the 20 HP base absorbs the 7 HP the late waves cost", () => {
+  it("can be won without ever repairing, but only just: 5 to 8 HP of 20 left", () => {
     const report = playGame(SUGGESTED_PLAN);
     expect(report.won).toBe(true);
     const lost = report.waves.reduce((sum, w) => sum + w.leaks, 0);
-    expect(lost).toBeGreaterThanOrEqual(5);
-    expect(lost).toBeLessThanOrEqual(9);
     expect(report.baseHp).toBe(20 - lost);
+    expect(report.baseHp).toBeGreaterThanOrEqual(5);
+    expect(report.baseHp).toBeLessThanOrEqual(8);
     expect(report.waves.map((w) => w.moneyBefore)).toEqual([...SUGGESTED_BUDGETS]); // repairs never change the budget
+  });
+
+  it("loses its HP in waves 16 to 19, not before, and never more than 8 in one wave", () => {
+    const report = playGame(SUGGESTED_PLAN);
+    const leaking = report.waves.filter((w) => w.leaks > 0).map((w) => w.wave);
+    expect(Math.min(...leaking)).toBe(16);
+    expect(Math.max(...leaking)).toBeLessThanOrEqual(19);
+    expect(leaking.length).toBeGreaterThanOrEqual(3);
+    for (const wave of report.waves) expect(wave.leaks, `wave ${wave.wave}`).toBeLessThanOrEqual(8);
+    expect(report.waves[19].leaks).toBe(0); // the Titan wave is held
   });
 
   it("repairs make a real difference: at least 5 more base HP at the end than never repairing", () => {
@@ -261,17 +263,20 @@ describe("the suggested plan wins all 20 waves", () => {
     expect(spend).toBe(Array.from({ length: n }, (_, i) => 20 + 10 * i).reduce((a, b) => a + b, 0));
   });
 
-  it("holds up under 10 different sequences of uneven frame times, with repairs", () => {
+  it("holds up under 10 different sequences of uneven frame times, with repairs and without", () => {
     for (let seed = 1; seed <= 10; seed++) {
+      const without = playGame(SUGGESTED_PLAN, { jitter: true, seed: seed * 7919 });
+      expect(without.won, `seed ${seed} without repairs`).toBe(true);
+      expect(without.baseHp, `seed ${seed} without repairs`).toBeGreaterThanOrEqual(1);
       const report = playGame(SUGGESTED_PLAN, { jitter: true, seed: seed * 7919, repairs: true });
       expect(report.won, `seed ${seed}`).toBe(true);
-      expect(report.baseHp, `seed ${seed}`).toBeGreaterThanOrEqual(6);
+      expect(report.baseHp, `seed ${seed}`).toBeGreaterThanOrEqual(8);
       // Up to the first leak the money is the same as in the steady run.
       expect(report.waves.slice(0, 15).map((w) => w.moneyBefore), `seed ${seed}`).toEqual([...SUGGESTED_BUDGETS].slice(0, 15));
     }
   });
 
-  it("has no runaway money: waves 11 to 19 pay $250 to $900 each and the plan spends all but $70 of it", () => {
+  it("has no runaway money: waves 11 to 19 pay $250 to $900 each and the plan spends all but $90 of it", () => {
     const report = playGame(SUGGESTED_PLAN);
     const wave10Income = report.waves[9].moneyAfterWave - report.waves[9].moneyAfterBuying;
     let total = 0;
@@ -280,7 +285,7 @@ describe("the suggested plan wins all 20 waves", () => {
       total += earned;
       expect(earned, `wave ${wave.wave} income`).toBeGreaterThan(250);
       expect(earned, `wave ${wave.wave} income`).toBeLessThan(900);
-      expect(wave.moneyAfterBuying, `wave ${wave.wave} leftover`).toBeLessThan(70);
+      expect(wave.moneyAfterBuying, `wave ${wave.wave} leftover`).toBeLessThan(90);
     }
     expect(total / 9).toBeLessThan(wave10Income); // on average a late wave pays less than wave 10 did
     // Going into the final wave the plan holds less than two waves of income.
@@ -323,17 +328,26 @@ describe("waves 11 to 20 make the player keep building", () => {
     expect(lostAt[2]!).toBeLessThanOrEqual(19);
   });
 
-  it("even the last purchases count: without repairs, stopping after wave 16 loses to wave 19", () => {
-    const report = playGame(stoppedAfter(16));
-    expect(report.won).toBe(false);
-    expect(report.lostAtWave).toBe(19);
+  it("stopping after wave 16 loses again, even with repairs: the last three waves need the last purchases", () => {
+    const withRepairs = playGame(stoppedAfter(16), { repairs: true });
+    expect(withRepairs.won).toBe(false);
+    expect(withRepairs.lostAtWave).toBe(19);
+    const without = playGame(stoppedAfter(16));
+    expect(without.won).toBe(false);
+    expect(without.lostAtWave).toBeGreaterThanOrEqual(18);
+    expect(without.lostAtWave).toBeLessThanOrEqual(19);
     expect(playGame(SUGGESTED_PLAN).won).toBe(true);
   });
 
-  it("the upgrade helps but does not replace buying: stopping after wave 16 wins only with repairs, and thin", () => {
-    const withRepairs = playGame(stoppedAfter(16), { repairs: true });
+  it("stopping after wave 17 loses with repairs too", () => {
+    expect(playGame(stoppedAfter(17), { repairs: true }).won).toBe(false);
+  });
+
+  it("stopping after wave 18 can still win, with repairs and a thin base, but not without them", () => {
+    const withRepairs = playGame(stoppedAfter(18), { repairs: true });
     expect(withRepairs.won).toBe(true);
-    expect(withRepairs.baseHp).toBeLessThan(playGame(SUGGESTED_PLAN, { repairs: true }).baseHp - 5);
+    expect(withRepairs.baseHp).toBeLessThanOrEqual(playGame(SUGGESTED_PLAN, { repairs: true }).baseHp);
+    expect(playGame(stoppedAfter(18)).won).toBe(false);
   });
 
   it("loses with money in the bank: the layout is what fails, not the lack of cash", () => {

@@ -196,10 +196,10 @@ export const SUGGESTED_PLAN: readonly Buy[] = [
   build("cannon", 6, 5), upgrade(7, 4), upgrade(5, 5), upgrade(6, 5), upgrade(4, 5), build("cannon", 2, 5), // wave 14
   build("arrow", 8, 4), upgrade(2, 5), upgrade(6, 5), upgrade(8, 4), upgrade(2, 5), upgrade(7, 4), // wave 15
   upgrade(5, 4), upgrade(4, 5), build("cannon", 7, 5), build("arrow", 8, 5), upgrade(7, 5), upgrade(8, 5), // wave 16
-  upgrade(7, 5), upgrade(8, 4), upgrade(8, 5), build("ice", 6, 7), build("arrow", 5, 7), build("cannon", 4, 7), upgrade(6, 7), upgrade(5, 7), // wave 17
-  upgrade(4, 7), upgrade(6, 7), upgrade(5, 7), upgrade(4, 7), build("arrow", 1, 2), build("cannon", 0, 3), upgrade(1, 2), upgrade(0, 3), // wave 18
-  upgrade(1, 2), upgrade(0, 3), build("arrow", 8, 7), build("ice", 7, 7), build("cannon", 3, 7), upgrade(8, 7), upgrade(7, 7), upgrade(3, 7), upgrade(8, 7), // wave 19
-  upgrade(7, 7), upgrade(3, 7), build("ice", 2, 7), build("arrow", 9, 5), upgrade(2, 7), upgrade(9, 5), upgrade(2, 7), upgrade(9, 5), // wave 20
+  upgrade(7, 5), upgrade(8, 4), upgrade(8, 5), build("ice", 6, 7), build("arrow", 5, 7), build("cannon", 4, 7), upgrade(6, 7), // wave 17
+  upgrade(5, 7), upgrade(4, 7), upgrade(6, 7), upgrade(5, 7), upgrade(4, 7), build("arrow", 1, 2), build("cannon", 0, 3), upgrade(1, 2), // wave 18
+  upgrade(0, 3), upgrade(1, 2), upgrade(0, 3), build("arrow", 8, 7), build("ice", 7, 7), build("cannon", 3, 7), upgrade(8, 7), upgrade(7, 7), upgrade(3, 7), upgrade(8, 7), upgrade(7, 7), // wave 19
+  upgrade(3, 7), build("ice", 2, 7), build("arrow", 9, 5), upgrade(2, 7), upgrade(9, 5), upgrade(2, 7), upgrade(9, 5), // wave 20
 ];
 
 /** How many items of the suggested plan are bought before wave 11. After these, the layout is the one that beats wave 10. */
@@ -211,5 +211,5 @@ export const SUGGESTED_PLAN_WAVE_10_ITEMS = 23;
  * not change these numbers.
  */
 export const SUGGESTED_BUDGETS = [
-  200, 95, 123, 121, 155, 204, 255, 358, 350, 450, 746, 363, 311, 534, 540, 452, 591, 634, 718, 883,
+  200, 95, 123, 121, 155, 204, 255, 358, 350, 450, 746, 363, 311, 534, 540, 452, 561, 644, 813, 738,
 ] as const;

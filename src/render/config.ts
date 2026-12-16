@@ -17,6 +17,36 @@ export const COLORS = {
   fill: 0x9ec5ff,
 } as const;
 
+/**
+ * The ground and the road. Grass tiles get a base tone from `grass`, then every small patch of the tile
+ * varies a little around it. The road is paving stones with darker mortar between, a lighter worn lane in
+ * the middle, an arrowhead on every tile pointing the way the enemies walk, and stones along its edges.
+ */
+export const TERRAIN = {
+  grass: [0x6aa84f, 0x5c9644, 0x74b258, 0x62a049, 0x6dab53, 0x58923f],
+  dirt: [0x6b5238, 0x5d462f, 0x74593c],
+  pavers: [0xd9c08a, 0xcfb47c, 0xe0c994, 0xc9ad76, 0xd4ba82],
+  paverWorn: 0xebdba9,
+  mortar: 0x8a7550,
+  chevron: 0x8f6b3a,
+  edgeStones: [0x8d8f93, 0x77797e, 0xa09b90, 0x6d6a63, 0x9a9488],
+  flowers: [0xffffff, 0xffe45c, 0xffa6c8, 0xa9c8ff, 0xff7a6e],
+  bushes: [0x4d8f3f, 0x44813a, 0x5a9c48],
+  trees: [0x3f7a3a, 0x376d34, 0x4a8841],
+  trunk: 0x6b4a2b,
+} as const;
+/** How many grass tiles get each kind of detail, as odds per tile (0 to 1). Trees also need to be on the map edge. */
+export const SCATTER = {
+  tuftsPerTile: [2, 5],
+  flowerChance: 0.5,
+  flowersPerTile: [1, 3],
+  stoneChance: 0.35,
+  bushChance: 0.12,
+  treeChanceEdge: 0.17,
+  treeChanceInside: 0.03,
+  edgeStonesPerSide: 3,
+} as const;
+
 /** Tile box heights in world units. Path is sunken below the ground. */
 export const GROUND_HEIGHT = 0.3;
 export const PATH_HEIGHT = 0.12;

@@ -68,13 +68,13 @@ export const WAVES: readonly WaveDef[] = [
   // 15: a storm of fast enemies with heavy escorts
   { groups: [fast(64, 0, 4.5), heavy(10, 10, 4.5)] },
   // 16: everything
-  { groups: [infantry(28, 0, 5.8), heavy(20, 6, 5.8), fast(44, 14, 5.8)] },
+  { groups: [infantry(28, 0, 6.1), heavy(20, 6, 6.1), fast(44, 14, 6.1)] },
   // 17: an armoured column
-  { groups: [heavy(32, 0, 5.0), infantry(22, 10, 5.0)] },
+  { groups: [heavy(32, 0, 5.4), infantry(22, 10, 5.4)] },
   // 18: two fast rushes with heavies between
-  { groups: [fast(54, 0, 5.3), heavy(22, 6, 5.3), fast(44, 20, 5.3), infantry(20, 28, 5.3)] },
+  { groups: [fast(54, 0, 5.4), heavy(22, 6, 5.4), fast(44, 20, 5.4), infantry(20, 28, 5.4)] },
   // 19: the last wave before the finale
-  { groups: [infantry(32, 0, 5.8), heavy(30, 6, 5.8), fast(64, 14, 5.8)] },
+  { groups: [infantry(32, 0, 6.0), heavy(30, 6, 6.0), fast(64, 14, 6.0)] },
   // 20: the Titan, with a large escort
   { groups: [infantry(30, 0, 3.1), heavy(26, 8, 3.1), fast(52, 16, 3.1), titan(24)] },
 ];

@@ -36,6 +36,21 @@ Run `npm run dev` and open http://localhost:5173. The dev server adds `td.jump`,
 | Repair restores step by step | `td.hp(1)`, then `td.game.money = 5000` and press Repair repeatedly. After each press the newest damage is gone: the fires first, then the collapsed towers and walls come back, up to a whole castle at 10 HP. Prices go $20, $30, $40, ... |
 | Jump commands | `td.jump(1)` to `td.jump(20)` reset the game and get ready for that wave. Up to wave 10 the defence is the suggested plan's wave 10 layout and the base is 10 / 10, from 11 on it is its 30-tower layout and the base is 20 / 20. `td.hp(n)` sets the base HP between 0 and the current maximum (10 or 20), `td.hp()` reports it. `td.help()` lists them. |
 
+## Terrain
+
+The ground and the road were redone to match the models: varied grass, a paved road with an arrow on every tile, stones along its edge, and scattered tufts, flowers, stones, bushes and a few trees that clear when a tower is placed. The placement highlight, the range rings and clicking tiles work as before. See "Terrain" in design.md.
+
+| Item | How to check |
+| --- | --- |
+| Grass | Tiles differ in green, each with lighter and darker patches, a dirt side and a lip of grass. Look for tufts, small flowers (white, yellow, pink, blue, red), grey stones and a few bushes. |
+| Trees | A handful of small pines, mostly on the map edge. None next to the portal or the castle. |
+| Road | Paving stones in a few tans on darker mortar, a lighter worn lane down the middle, stones along both edges. |
+| Direction | Every road tile except the first and last has a brown arrowhead (a "V" lying flat) with its point toward the castle. Follow them from the portal: east along the top, south, west along the middle, south, east to the castle. |
+| Placement | Press an Arrow, Ice or Cannon button and move over the grass. The tile you are over lights up green with its range ring, and its flowers and tufts disappear so you can see it. Click: the tower stands on bare ground. Sell it or Undo: the details come back. |
+| Ranges | Press `Ranges: on`. The rings of every tower are visible over the grass, the road and the details. |
+| Clicking | Hover and click tiles near trees, on the road and at the edge: the label and the selection still follow the tile under the pointer. |
+| Draw calls | In the dev console: `td.renderer.renderer.info.render.calls` after a frame. The empty board is 68, the wave 20 scene (`td.jump(20)`, then 28 spawned enemies) is about 650, against 214 and 807 before. |
+
 ## Castle damage states
 
 The table is for a base of 10 HP, one step per HP. With a base of 20 HP the same ten steps are spread over 20 HP.

@@ -9,6 +9,7 @@ import { ParticleSystem } from "./particles";
 import { Portal } from "./portal";
 import { ProjectileRenderer, type FireEvent } from "./projectile-renderer";
 import { RangeOverlay } from "./range-overlay";
+import { Terrain } from "./terrain";
 import { TileMarker } from "./tile-marker";
 import { createTowerVisual, type TowerVisual } from "./tower-visuals";
 import {
@@ -26,7 +27,6 @@ import {
   SELECTION_COLOR,
   SHADOW_MAP_SIZE,
   SUN_POSITION,
-  TILE_SIZE,
   TONE_EXPOSURE,
   TOWER_PIP_COLOR,
   TOWER_PIP_RADIUS,
@@ -113,6 +113,9 @@ export class IsoRenderer {
 
   private readonly particles: ParticleSystem;
   private readonly effects: Effects;
+  private terrain!: Terrain;
+  /** The tile under the pointer while a tower is being placed, "col,row", or null. */
+  private hoverTile: string | null = null;
   private readonly fortress: Fortress;
   private readonly portal: Portal;
   private readonly enemies: EnemyRenderer;
@@ -272,6 +275,10 @@ export class IsoRenderer {
     );
     this.enemies.update(state.enemies, dt, lostHp, reset);
     this.projectiles.update(state.projectiles, dt, reset, this.fires);
+    // Grass, flowers and trees give way to a tower, and to the placement highlight so it can be seen.
+    const blocked = new Set(state.towers.map((t) => `${t.col},${t.row}`));
+    if (this.hoverTile) blocked.add(this.hoverTile);
+    this.terrain.setBlocked(blocked);
     this.fortress.update(dt);
     this.portal.update(dt);
     this.effects.update(dt);
@@ -319,6 +326,7 @@ export class IsoRenderer {
 
   /** Show or hide the placement preview for the tile under the pointer. */
   setHover(hover: HoverState | null): void {
+    this.hoverTile = hover ? `${hover.col},${hover.row}` : null;
     if (!hover) {
       this.hoverMarker.hide();
       return;
@@ -402,27 +410,15 @@ export class IsoRenderer {
   }
 
   private buildMap(): void {
-    const groundGeometry = new THREE.BoxGeometry(TILE_SIZE, GROUND_HEIGHT, TILE_SIZE);
-    const pathGeometry = new THREE.BoxGeometry(TILE_SIZE, PATH_HEIGHT, TILE_SIZE);
-    const groundMaterials = [
-      new THREE.MeshStandardMaterial({ color: COLORS.groundA }),
-      new THREE.MeshStandardMaterial({ color: COLORS.groundB }),
-    ];
-    const pathMaterial = new THREE.MeshStandardMaterial({ color: COLORS.path });
-
-    for (let row = 0; row < this.grid.rows; row++) {
-      for (let col = 0; col < this.grid.cols; col++) {
-        const isPath = this.grid.tileAt(col, row) === "path";
-        const mesh = isPath
-          ? new THREE.Mesh(pathGeometry, pathMaterial)
-          : new THREE.Mesh(groundGeometry, groundMaterials[(col + row) % 2]);
-        const height = isPath ? PATH_HEIGHT : GROUND_HEIGHT;
-        mesh.position.set(this.worldX(col), height / 2, this.worldZ(row));
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.tagTile(mesh, col, row);
-        this.pickRoot.add(mesh);
-      }
+    // The ground and the road are a few merged meshes. The pointer hits one invisible box per tile.
+    this.terrain = new Terrain(
+      this.grid,
+      (col) => this.worldX(col),
+      (row) => this.worldZ(row),
+    );
+    this.scene.add(this.terrain.root);
+    for (const proxy of this.terrain.pickProxies((object, col, row) => this.tagTile(object, col, row))) {
+      this.pickRoot.add(proxy);
     }
 
     this.buildPortal();

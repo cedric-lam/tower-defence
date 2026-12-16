@@ -37,7 +37,7 @@ export class RangeOverlay {
     const make = (opacity: number): Record<TowerTypeId, THREE.MeshBasicMaterial> => {
       const entries = (Object.keys(colors) as TowerTypeId[]).map((type) => [
         type,
-        new THREE.MeshBasicMaterial({ color: colors[type], transparent: true, opacity, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ color: colors[type], transparent: true, opacity, depthWrite: false, toneMapped: false }),
       ]);
       return Object.fromEntries(entries) as Record<TowerTypeId, THREE.MeshBasicMaterial>;
     };

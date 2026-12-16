@@ -13,8 +13,15 @@ src/
     grid.ts        Tile types derived from the path
     game.ts        Game state, placement, upgrade, sell, waves, win and lose, pause and speed, update(dt)
   render/          Three.js view. Reads game state, never changes it.
-    config.ts      Colours, sizes, camera and light settings
-    iso-renderer.ts  Scene, camera, lights, tiles, towers, enemies, projectiles, tile picking
+    config.ts      Colours, sizes, camera, light, tone mapping and effect timing settings
+    iso-renderer.ts  Scene, camera, lights, tiles, tile picking, per-frame state diffing (fire, damage, death), shader warm-up
+    geometry.ts    Shape: merges primitives into one vertex-coloured geometry (models are built from it)
+    tower-visuals.ts Arrow, Cannon and Ice tower models, level upgrades, firing animation
+    enemy-rigs.ts  Part layout and walk-cycle values for infantry, fast, heavy and boss
+    enemy-renderer.ts Instanced enemies (one InstancedMesh per rig part per type), HP bars, frost tint, damage flash, death ghosts
+    projectile-renderer.ts Arrow bolts, ice shards and cannon shells with trails; impact effects
+    particles.ts   Two instanced particle layers (solid and glow) with fixed capacity
+    effects.ts     Muzzle flash, smoke, explosion, frost burst, sparks, dust, shock rings
     tile-marker.ts   Highlighted tile with a range ring (hover and selection)
     range-overlay.ts Every tower's range at once (the Ranges toggle)
   ui/
@@ -36,3 +43,4 @@ tests/
 4. **The game is driven by `dt` only.** Logic never reads the clock and never uses `Math.random`, so a script can step it deterministically.
 5. **Keep the path in one place.** Waypoints live in `src/game/config.ts`. Tiles, enemy movement and rendering all derive from them.
 6. **Rules live in `Game`.** Placement validity, costs, upgrades, selling, waves, damage, slow, splash, bounties, win and lose are decided in `src/game/`. The UI shows reasons and results. It does not re-implement the rules.
+7. **Effects are inferred, not pushed.** The renderer detects shots (tower `cooldown` jumps up), damage (enemy `hp` drops) and deaths (enemy vanished) by diffing public state each frame. `Game` has no event hooks for the view. Effect time is `dt` scaled by game speed and zero while paused.

@@ -1,14 +1,15 @@
 import * as THREE from "three";
 import type { Grid } from "../game/grid";
-import { isSlowed, type Enemy, type Projectile, type Tower } from "../game/game";
-import type { EnemyTypeId } from "../game/enemies";
-import { towerStats, type TowerTypeId } from "../game/towers";
+import type { Enemy, Projectile, Tower } from "../game/game";
+import { towerStats } from "../game/towers";
+import { Effects } from "./effects";
+import { EnemyRenderer } from "./enemy-renderer";
+import { ParticleSystem } from "./particles";
+import { ProjectileRenderer, type FireEvent } from "./projectile-renderer";
 import { RangeOverlay } from "./range-overlay";
 import { TileMarker } from "./tile-marker";
+import { createTowerVisual, type TowerVisual } from "./tower-visuals";
 import {
-  BARREL_ELEVATION,
-  BARREL_LENGTH,
-  BARREL_PIVOT_HEIGHT,
   BARREL_TURN_SPEED,
   BASE_KEEP_HEIGHT,
   BASE_KEEP_SIZE,
@@ -19,27 +20,18 @@ import {
   CAMERA_ELEVATION_DEG,
   CAMERA_FIT_PADDING,
   COLORS,
-  ENEMY_BODY_SIZE,
-  ENEMY_HEAD_RADIUS,
-  ENEMY_STYLES,
+  FILL_POSITION,
   GROUND_HEIGHT,
-  HP_BAR_HEIGHT,
-  HP_BAR_LOW_FRACTION,
-  HP_BAR_WIDTH,
-  HP_BAR_Y,
   PATH_HEIGHT,
-  PROJECTILE_HEIGHT,
   RANGE_ALL_HEIGHT,
-  PROJECTILE_RADIUS,
   SCENE_MAX_HEIGHT,
   SELECTION_COLOR,
   SHADOW_MAP_SIZE,
   START_MARKER_HEIGHT,
   SUN_POSITION,
   TILE_SIZE,
-  TOWER_LEVEL_SCALE_STEP,
+  TONE_EXPOSURE,
   TOWER_PIP_COLOR,
-  TOWER_PIP_HEIGHT,
   TOWER_PIP_RADIUS,
 } from "./config";
 
@@ -48,6 +40,15 @@ export interface RenderState {
   readonly enemies: readonly Enemy[];
   readonly towers: readonly Tower[];
   readonly projectiles: readonly Projectile[];
+  /**
+   * Counters the renderer compares from one frame to the next to tell what happened (a kill, a leak,
+   * a reset) without the game having to announce anything. Effects pause with the game and speed up with it.
+   */
+  readonly kills: number;
+  readonly baseHp: number;
+  readonly wave: number;
+  readonly paused: boolean;
+  readonly speed: number;
 }
 
 /** The tile under the pointer while a tower type is selected. */
@@ -72,24 +73,21 @@ export interface TileRef {
   readonly row: number;
 }
 
-interface EnemyView {
-  readonly type: EnemyTypeId;
-  readonly group: THREE.Group;
-  readonly body: THREE.Mesh;
-  readonly barFill: THREE.Mesh;
-}
-
 interface TowerView {
+  readonly visual: TowerVisual;
+  /** The model's root, placed on the tile and tagged so clicks find the tower. */
   readonly group: THREE.Group;
   readonly pips: THREE.Group;
-  /** Cannon only: the part that turns to face the target. */
+  /** The part that turns toward targets (crossbow or cannon). Null for the ice tower. */
   readonly barrel: THREE.Group | null;
   /** The tile this view is drawn on. It follows the tower when the tower is moved. */
   col: number;
   row: number;
   level: number;
-  /** Where the barrel points now, in radians around the vertical axis. */
+  /** Where the turret points now, in radians around the vertical axis. */
   yaw: number;
+  /** The tower's reload timer last frame. It jumps up when the tower fires. */
+  cooldown: number;
 }
 
 export class IsoRenderer {
@@ -106,30 +104,6 @@ export class IsoRenderer {
   private readonly raycaster = new THREE.Raycaster();
 
   private readonly towerViews = new Map<number, TowerView>();
-  private readonly enemyViews = new Map<number, EnemyView>();
-  private readonly projectileViews = new Map<number, THREE.Mesh>();
-
-  private readonly enemyBodyGeometry = new THREE.BoxGeometry(
-    ENEMY_BODY_SIZE,
-    ENEMY_BODY_SIZE,
-    ENEMY_BODY_SIZE,
-  );
-  private readonly enemyHeadGeometry = new THREE.SphereGeometry(ENEMY_HEAD_RADIUS, 16, 12);
-  private readonly enemyBodyMaterials = Object.fromEntries(
-    (Object.keys(ENEMY_STYLES) as EnemyTypeId[]).map((type) => [
-      type,
-      new THREE.MeshStandardMaterial({ color: ENEMY_STYLES[type].body }),
-    ]),
-  ) as Record<EnemyTypeId, THREE.MeshStandardMaterial>;
-  private readonly enemyHeadMaterials = Object.fromEntries(
-    (Object.keys(ENEMY_STYLES) as EnemyTypeId[]).map((type) => [
-      type,
-      new THREE.MeshStandardMaterial({ color: ENEMY_STYLES[type].head }),
-    ]),
-  ) as Record<EnemyTypeId, THREE.MeshStandardMaterial>;
-  private readonly enemySlowedMaterial = new THREE.MeshStandardMaterial({
-    color: COLORS.enemySlowed,
-  });
   private readonly pipGeometry = new THREE.SphereGeometry(TOWER_PIP_RADIUS, 10, 8);
   private readonly pipMaterial = new THREE.MeshStandardMaterial({
     color: TOWER_PIP_COLOR,
@@ -137,30 +111,14 @@ export class IsoRenderer {
     emissiveIntensity: 0.5,
   });
 
-  private readonly barBackGeometry = new THREE.BoxGeometry(HP_BAR_WIDTH, HP_BAR_HEIGHT, 0.02);
-  private readonly barFillGeometry = new THREE.BoxGeometry(HP_BAR_WIDTH, HP_BAR_HEIGHT * 0.7, 0.02);
-  private readonly barBackMaterial = new THREE.MeshBasicMaterial({ color: COLORS.hpBarBack });
-  private readonly barFillMaterial = new THREE.MeshBasicMaterial({ color: COLORS.hpBarFill });
-  private readonly barLowMaterial = new THREE.MeshBasicMaterial({ color: COLORS.hpBarLow });
-
-  private readonly projectileGeometries: Record<TowerTypeId, THREE.SphereGeometry> = {
-    arrow: new THREE.SphereGeometry(PROJECTILE_RADIUS.arrow, 10, 8),
-    ice: new THREE.SphereGeometry(PROJECTILE_RADIUS.ice, 12, 10),
-    cannon: new THREE.SphereGeometry(PROJECTILE_RADIUS.cannon, 14, 12),
-  };
-  private readonly projectileMaterials: Record<TowerTypeId, THREE.MeshStandardMaterial> = {
-    arrow: new THREE.MeshStandardMaterial({
-      color: COLORS.arrowProjectile,
-      emissive: COLORS.arrowProjectile,
-      emissiveIntensity: 0.4,
-    }),
-    ice: new THREE.MeshStandardMaterial({
-      color: COLORS.iceProjectile,
-      emissive: COLORS.iceProjectile,
-      emissiveIntensity: 0.5,
-    }),
-    cannon: new THREE.MeshStandardMaterial({ color: COLORS.cannonProjectile }),
-  };
+  private readonly particles: ParticleSystem;
+  private readonly effects: Effects;
+  private readonly enemies: EnemyRenderer;
+  private readonly projectiles: ProjectileRenderer;
+  /** Towers that fired since the last frame, collected while syncing towers. */
+  private fires: FireEvent[] = [];
+  /** What the game's counters were last frame, to spot kills, leaks and resets. */
+  private previous = { kills: 0, baseHp: 0, wave: 0 };
 
   private readonly hoverMarker: TileMarker;
   private readonly selectionMarker: TileMarker;
@@ -174,11 +132,22 @@ export class IsoRenderer {
     this.renderer.setClearColor(COLORS.background);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = TONE_EXPOSURE;
     container.appendChild(this.renderer.domElement);
 
     this.scene.add(this.pickRoot);
     this.buildLights();
     this.buildMap();
+
+    const place = (col: number, row: number): { x: number; z: number } => ({
+      x: this.worldX(col),
+      z: this.worldZ(row),
+    });
+    this.particles = new ParticleSystem(this.scene);
+    this.effects = new Effects(this.scene, this.particles);
+    this.enemies = new EnemyRenderer(this.scene, this.effects, place);
+    this.projectiles = new ProjectileRenderer(this.scene, this.effects, place);
 
     this.rangeOverlay = new RangeOverlay(this.scene);
     this.hoverMarker = new TileMarker(this.scene, 11);
@@ -187,15 +156,71 @@ export class IsoRenderer {
     this.resize();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
+
+    // Compile every shader now, with one of each model shown briefly, so the first wave does not
+    // stall while the graphics driver builds them for the first time.
+    this.warmUp();
+  }
+
+  /**
+   * Build every shader before the first wave. A shader is only built the first time something is
+   * drawn with a given combination of material, lights and shadows, and that can freeze the picture
+   * for a moment when a tower first appears or a cannon first fires. So draw one of everything, in
+   * view and straight to the screen, then wipe the canvas before anyone sees it.
+   */
+  private warmUp(): void {
+    const dummies: THREE.Object3D[] = [];
+    const types = ["arrow", "ice", "cannon"] as const;
+    types.forEach((type, row) => {
+      [1, 3].forEach((level, column) => {
+        const visual = createTowerVisual(type, this.effects);
+        visual.setLevel(level);
+        visual.root.position.set(this.worldX(2 + column * 2), GROUND_HEIGHT, this.worldZ(3 + row));
+        this.scene.add(visual.root);
+        this.scene.updateMatrixWorld(true);
+        visual.fire(); // the muzzle flash, smoke and frost
+        visual.update(0);
+        dummies.push(visual.root);
+      });
+    });
+    dummies.push(...this.projectiles.warmUp());
+    this.enemies.warmUp();
+    this.effects.explosion(0, 0.4, 0, 1);
+    this.effects.frostBurst(0, 0.4, 0);
+    this.particles.update(0);
+    this.effects.update(0);
+
+    this.renderer.render(this.scene, this.camera);
+
+    for (const dummy of dummies) this.scene.remove(dummy);
+    this.particles.clear();
+    this.effects.clear();
+    this.enemies.update([], 0, 0, true);
+    this.renderer.clear();
   }
 
   /** Draw one frame from the current game state. */
   render(state: RenderState): void {
     const now = performance.now();
-    const dt = Math.min(0.1, (now - this.lastRender) / 1000);
+    const realDt = Math.min(0.1, (now - this.lastRender) / 1000);
     this.lastRender = now;
+    // Animation and effects run on game time: they stop when paused and run twice as fast at x2.
+    const dt = state.paused ? 0 : realDt * state.speed;
 
-    this.syncTowers(state.towers, dt);
+    // A reset is the only time the kill count or the wave number goes down, or the base heals.
+    const reset =
+      state.kills < this.previous.kills ||
+      state.wave < this.previous.wave ||
+      state.baseHp > this.previous.baseHp;
+    const leaks = reset ? 0 : Math.max(0, this.previous.baseHp - state.baseHp);
+    if (reset) {
+      this.particles.clear();
+      this.effects.clear();
+    }
+    this.previous = { kills: state.kills, baseHp: state.baseHp, wave: state.wave };
+
+    this.fires = [];
+    this.syncTowers(state.towers, realDt, dt);
     this.rangeOverlay.update(
       this.showAllRanges,
       state.towers.map((t) => ({
@@ -208,8 +233,10 @@ export class IsoRenderer {
       (col, row) => ({ x: this.worldX(col), z: this.worldZ(row) }),
       RANGE_ALL_HEIGHT,
     );
-    this.syncEnemies(state.enemies);
-    this.syncProjectiles(state.projectiles);
+    this.enemies.update(state.enemies, dt, leaks, reset);
+    this.projectiles.update(state.projectiles, dt, reset, this.fires);
+    this.effects.update(dt);
+    this.particles.update(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -305,15 +332,16 @@ export class IsoRenderer {
   // ---- Scene construction ----
 
   private buildLights(): void {
-    this.scene.add(
-      new THREE.HemisphereLight(COLORS.hemisphereSky, COLORS.hemisphereGround, 0.9),
-    );
+    this.scene.add(new THREE.HemisphereLight(COLORS.hemisphereSky, COLORS.hemisphereGround, 0.8));
 
-    const sun = new THREE.DirectionalLight(COLORS.sun, 2.2);
+    // A warm sun that casts the shadows, and a cool fill from the other side without shadows.
+    // Together they give every face of a model a different brightness, so small shapes read clearly.
+    const sun = new THREE.DirectionalLight(COLORS.sun, 2.7);
     sun.position.set(SUN_POSITION.x, SUN_POSITION.y, SUN_POSITION.z);
     sun.castShadow = true;
     sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-    const half = Math.max(this.grid.cols, this.grid.rows) * 0.9;
+    // The shadow box only needs to cover the map, so the shadow map's pixels go to the models.
+    const half = Math.hypot(this.grid.cols, this.grid.rows) * 0.55;
     const cam = sun.shadow.camera;
     cam.left = -half;
     cam.right = half;
@@ -321,9 +349,13 @@ export class IsoRenderer {
     cam.bottom = -half;
     cam.near = 1;
     cam.far = 40;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.02;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
+
+    const fill = new THREE.DirectionalLight(COLORS.fill, 0.75);
+    fill.position.set(FILL_POSITION.x, FILL_POSITION.y, FILL_POSITION.z);
+    this.scene.add(fill);
   }
 
   private tagTile(object: THREE.Object3D, col: number, row: number): void {
@@ -412,103 +444,47 @@ export class IsoRenderer {
 
   // ---- Towers ----
 
-  private createTowerMesh(type: TowerTypeId): { group: THREE.Group; barrel: THREE.Group | null } {
-    const group = new THREE.Group();
-    let barrelPivot: THREE.Group | null = null;
-    const add = (mesh: THREE.Mesh): void => {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    };
-
-    if (type === "arrow") {
-      const shaft = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.3, 0.6, 10),
-        new THREE.MeshStandardMaterial({ color: COLORS.arrowTowerBase }),
-      );
-      shaft.position.y = 0.3;
-      const roof = new THREE.Mesh(
-        new THREE.ConeGeometry(0.34, 0.4, 10),
-        new THREE.MeshStandardMaterial({ color: COLORS.arrowTowerTop }),
-      );
-      roof.position.y = 0.8;
-      add(shaft);
-      add(roof);
-    } else if (type === "ice") {
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.26, 0.32, 0.45, 6),
-        new THREE.MeshStandardMaterial({ color: COLORS.iceTowerBase }),
-      );
-      pillar.position.y = 0.225;
-      const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.22, 16, 12),
-        new THREE.MeshStandardMaterial({
-          color: COLORS.iceTowerOrb,
-          emissive: COLORS.iceTowerOrb,
-          emissiveIntensity: 0.35,
-        }),
-      );
-      orb.position.y = 0.62;
-      add(pillar);
-      add(orb);
-    } else {
-      const base = new THREE.Mesh(
-        new THREE.BoxGeometry(0.66, 0.32, 0.66),
-        new THREE.MeshStandardMaterial({ color: COLORS.cannonTowerBase }),
-      );
-      base.position.y = 0.16;
-      // The barrel hangs off a pivot that turns around the vertical axis. Forward is the pivot's +x.
-      const barrelGeometry = new THREE.CylinderGeometry(0.13, 0.17, BARREL_LENGTH, 12);
-      barrelGeometry.translate(0, BARREL_LENGTH / 2, 0); // one end sits on the pivot
-      const barrel = new THREE.Mesh(
-        barrelGeometry,
-        new THREE.MeshStandardMaterial({ color: COLORS.cannonTowerBarrel }),
-      );
-      barrel.rotation.z = BARREL_ELEVATION - Math.PI / 2; // lay it along +x, raised a little
-      barrel.castShadow = true;
-      barrel.receiveShadow = true;
-      barrelPivot = new THREE.Group();
-      barrelPivot.position.y = BARREL_PIVOT_HEIGHT;
-      barrelPivot.add(barrel);
-      add(base);
-      group.add(barrelPivot);
-    }
-    return { group, barrel: barrelPivot };
-  }
-
   private createTowerView(tower: Tower): TowerView {
-    const { group, barrel } = this.createTowerMesh(tower.type);
+    const visual = createTowerVisual(tower.type, this.effects);
+    const group = visual.root;
     group.position.set(this.worldX(tower.col), GROUND_HEIGHT, this.worldZ(tower.row));
     this.tagTile(group, tower.col, tower.row);
     const pips = new THREE.Group();
-    // The marker sits above the model, so it keeps its size however much the tower grows.
-    pips.position.y = TOWER_PIP_HEIGHT;
     group.add(pips);
-    return { group, pips, barrel, col: tower.col, row: tower.row, level: 0, yaw: 0 };
+    return {
+      visual,
+      group,
+      pips,
+      barrel: visual.turret,
+      col: tower.col,
+      row: tower.row,
+      level: 0,
+      yaw: 0,
+      cooldown: tower.cooldown,
+    };
   }
 
   private applyTowerLevel(view: TowerView, level: number): void {
     view.level = level;
-    const scale = 1 + TOWER_LEVEL_SCALE_STEP * (level - 1);
-    for (const child of view.group.children) {
-      if (child !== view.pips) child.scale.setScalar(scale);
-    }
+    view.visual.setLevel(level);
+    // The gold markers float above the model, so they keep their size however much the tower grows.
+    view.pips.position.y = view.visual.topHeight + 0.14;
     view.pips.clear();
     const markers = level - 1;
     for (let i = 0; i < markers; i++) {
       const pip = new THREE.Mesh(this.pipGeometry, this.pipMaterial);
       pip.position.x = (i - (markers - 1) / 2) * TOWER_PIP_RADIUS * 3;
-      pip.castShadow = true;
+      pip.raycast = () => undefined;
       view.pips.add(pip);
     }
   }
 
   /**
-   * Turn a cannon barrel toward the tower's target. The grid's x and y become world x and z, and
-   * a turn of `yaw` around the vertical axis points the pivot's +x at (cos yaw, -sin yaw) in (x, z).
+   * Turn the turret toward the tower's target. The grid's x and y become world x and z, and a turn of
+   * `yaw` around the vertical axis points the turret's +x at (cos yaw, -sin yaw) in (x, z).
    * It turns by the shortest way, at a limited speed, and holds its last direction when idle.
    */
-  private aimBarrel(view: TowerView, tower: Tower, dt: number): void {
+  private aimTurret(view: TowerView, tower: Tower, dt: number): void {
     if (!view.barrel || !tower.aim) return;
     const wanted = Math.atan2(-(tower.aim.y - tower.row), tower.aim.x - tower.col);
     let delta = wanted - view.yaw;
@@ -519,7 +495,7 @@ export class IsoRenderer {
     view.barrel.rotation.y = view.yaw;
   }
 
-  private syncTowers(towers: readonly Tower[], dt: number): void {
+  private syncTowers(towers: readonly Tower[], realDt: number, dt: number): void {
     const live = new Set<number>();
     for (const tower of towers) {
       live.add(tower.id);
@@ -537,112 +513,28 @@ export class IsoRenderer {
         this.tagTile(view.group, tower.col, tower.row);
       }
       if (view.level !== tower.level) this.applyTowerLevel(view, tower.level);
-      this.aimBarrel(view, tower, dt);
+
+      // The reload timer only ever jumps up when the tower fires.
+      if (tower.cooldown > view.cooldown + 1e-6) {
+        view.visual.fire();
+        this.fires.push({
+          type: tower.type,
+          col: tower.col,
+          row: tower.row,
+          aim: tower.aim ? { x: tower.aim.x, y: tower.aim.y } : null,
+          splash: towerStats(tower.type, tower.level).splashRadius ?? 0,
+        });
+      }
+      view.cooldown = tower.cooldown;
+
+      // Turning is quick enough to follow real time, so it is not slowed by pausing.
+      this.aimTurret(view, tower, realDt);
+      view.visual.update(dt);
     }
     for (const [id, view] of this.towerViews) {
       if (!live.has(id)) {
         this.pickRoot.remove(view.group);
         this.towerViews.delete(id);
-      }
-    }
-  }
-
-  // ---- Enemies ----
-
-  private createEnemyView(type: EnemyTypeId): EnemyView {
-    const style = ENEMY_STYLES[type];
-    const group = new THREE.Group();
-    const body = new THREE.Mesh(this.enemyBodyGeometry, this.enemyBodyMaterials[type]);
-    body.position.y = ENEMY_BODY_SIZE / 2;
-    body.castShadow = true;
-    const head = new THREE.Mesh(this.enemyHeadGeometry, this.enemyHeadMaterials[type]);
-    head.position.y = ENEMY_BODY_SIZE + ENEMY_HEAD_RADIUS * 0.7;
-    head.castShadow = true;
-    group.add(body, head);
-
-    if (type === "boss") {
-      for (const side of [-1, 1]) {
-        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 8), this.enemyHeadMaterials.boss);
-        horn.position.set(side * 0.11, ENEMY_BODY_SIZE + ENEMY_HEAD_RADIUS * 1.5, 0);
-        horn.rotation.z = -side * 0.35;
-        horn.castShadow = true;
-        group.add(horn);
-      }
-    }
-
-    // The bar is turned 45 degrees so its long side runs across the screen.
-    const bar = new THREE.Group();
-    bar.rotation.y = Math.PI / 4;
-    bar.position.y = HP_BAR_Y;
-    const back = new THREE.Mesh(this.barBackGeometry, this.barBackMaterial);
-    const barFill = new THREE.Mesh(this.barFillGeometry, this.barFillMaterial);
-    barFill.position.z = 0.015;
-    bar.add(back, barFill);
-    group.add(bar);
-
-    group.scale.setScalar(style.scale);
-    return { type, group, body, barFill };
-  }
-
-  private syncEnemies(enemies: readonly Enemy[]): void {
-    const live = new Set<number>();
-    for (const enemy of enemies) {
-      live.add(enemy.id);
-      let view = this.enemyViews.get(enemy.id);
-      if (!view) {
-        view = this.createEnemyView(enemy.type);
-        this.enemyViews.set(enemy.id, view);
-        this.scene.add(view.group);
-      }
-      view.group.position.set(
-        this.worldX(enemy.position.x),
-        PATH_HEIGHT,
-        this.worldZ(enemy.position.y),
-      );
-      view.body.material = isSlowed(enemy)
-        ? this.enemySlowedMaterial
-        : this.enemyBodyMaterials[view.type];
-
-      const fraction = Math.min(1, Math.max(0, enemy.hp / enemy.maxHp));
-      view.barFill.scale.x = Math.max(fraction, 0.001);
-      view.barFill.position.x = -((1 - fraction) * HP_BAR_WIDTH) / 2;
-      view.barFill.material =
-        fraction <= HP_BAR_LOW_FRACTION ? this.barLowMaterial : this.barFillMaterial;
-    }
-    for (const [id, view] of this.enemyViews) {
-      if (!live.has(id)) {
-        this.scene.remove(view.group);
-        this.enemyViews.delete(id);
-      }
-    }
-  }
-
-  // ---- Projectiles ----
-
-  private syncProjectiles(projectiles: readonly Projectile[]): void {
-    const live = new Set<number>();
-    for (const projectile of projectiles) {
-      live.add(projectile.id);
-      let mesh = this.projectileViews.get(projectile.id);
-      if (!mesh) {
-        mesh = new THREE.Mesh(
-          this.projectileGeometries[projectile.type],
-          this.projectileMaterials[projectile.type],
-        );
-        mesh.castShadow = true;
-        this.projectileViews.set(projectile.id, mesh);
-        this.scene.add(mesh);
-      }
-      mesh.position.set(
-        this.worldX(projectile.position.x),
-        PROJECTILE_HEIGHT,
-        this.worldZ(projectile.position.y),
-      );
-    }
-    for (const [id, mesh] of this.projectileViews) {
-      if (!live.has(id)) {
-        this.scene.remove(mesh);
-        this.projectileViews.delete(id);
       }
     }
   }

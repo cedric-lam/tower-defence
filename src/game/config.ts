@@ -7,7 +7,10 @@ export const GRID_COLS = 10;
 export const GRID_ROWS = 8;
 
 export const BASE_MAX_HP = 10;
-export const BASE_DAMAGE_PER_ENEMY = 1;
+/** Clearing this wave with the base standing upgrades the base. */
+export const BASE_UPGRADE_AFTER_WAVE = 10;
+/** The base's maximum HP after the upgrade. Its current HP goes up by the same amount as the maximum. */
+export const BASE_UPGRADED_MAX_HP = 20;
 
 export const STARTING_MONEY = 200;
 

@@ -17,6 +17,36 @@ export const COLORS = {
   fill: 0x9ec5ff,
 } as const;
 
+/**
+ * The ground and the road. Grass tiles get a base tone from `grass`, then every small patch of the tile
+ * varies a little around it. The road is paving stones with darker mortar between, a lighter worn lane in
+ * the middle, an arrowhead on every tile pointing the way the enemies walk, and stones along its edges.
+ */
+export const TERRAIN = {
+  grass: [0x6aa84f, 0x5c9644, 0x74b258, 0x62a049, 0x6dab53, 0x58923f],
+  dirt: [0x6b5238, 0x5d462f, 0x74593c],
+  pavers: [0xd9c08a, 0xcfb47c, 0xe0c994, 0xc9ad76, 0xd4ba82],
+  paverWorn: 0xebdba9,
+  mortar: 0x8a7550,
+  chevron: 0x8f6b3a,
+  edgeStones: [0x8d8f93, 0x77797e, 0xa09b90, 0x6d6a63, 0x9a9488],
+  flowers: [0xffffff, 0xffe45c, 0xffa6c8, 0xa9c8ff, 0xff7a6e],
+  bushes: [0x4d8f3f, 0x44813a, 0x5a9c48],
+  trees: [0x3f7a3a, 0x376d34, 0x4a8841],
+  trunk: 0x6b4a2b,
+} as const;
+/** How many grass tiles get each kind of detail, as odds per tile (0 to 1). Trees also need to be on the map edge. */
+export const SCATTER = {
+  tuftsPerTile: [2, 5],
+  flowerChance: 0.5,
+  flowersPerTile: [1, 3],
+  stoneChance: 0.35,
+  bushChance: 0.12,
+  treeChanceEdge: 0.17,
+  treeChanceInside: 0.03,
+  edgeStonesPerSide: 3,
+} as const;
+
 /** Tile box heights in world units. Path is sunken below the ground. */
 export const GROUND_HEIGHT = 0.3;
 export const PATH_HEIGHT = 0.12;
@@ -35,6 +65,12 @@ export const BASE_COLORS = {
   roof: 0x2f5fb0,
   roofDark: 0x234a8e,
   gold: 0xe0b44c,
+  goldBright: 0xf7cd45,
+  goldDeep: 0xc9921c,
+  roofGold: 0xeab52a,
+  roofGoldDark: 0xb5801a,
+  clothGold: 0xe3a92a,
+  clothRoyal: 0x2a3f9a,
   cloth: 0x2f5fb0,
   crack: 0x2a2c32,
   scorch: 0x3b3533,
@@ -49,10 +85,17 @@ export const BASE_DAMAGE_STEPS = 10;
 export const BASE_HIT_SECONDS = 0.5;
 export const BASE_HIT_SHAKE = 0.03;
 export const BASE_HIT_FLASH = 0.6;
+/** The stones darken with soot as damage grows. This is the colour multiplier at the last step (1 at none). */
+export const BASE_SOOT_MIN = 0.5;
+/** From this damage step the stones glow faintly from the fires inside. */
+export const BASE_EMBER_FROM = 6;
+/** The upgraded castle: how long its new parts take to rise, and how much brighter its torches are. */
+export const GRAND_GROW_SECONDS = 1.1;
+export const GRAND_TORCH_SCALE = 1.5;
 /** A repair: how long the base glows. */
 export const BASE_REPAIR_SECONDS = 0.8;
 /** Smoke starts at this many damage steps, and gets thicker with each one after it. */
-export const BASE_SMOKE_FROM = 5;
+export const BASE_SMOKE_FROM = 1;
 
 /** The spawn portal. */
 export const PORTAL_COLORS = {
@@ -84,7 +127,11 @@ export const ENEMY_STYLES = {
   fast: { body: 0xf2a33a, head: 0xffe0a3, scale: 0.85 },
   heavy: { body: 0x6b4a8f, head: 0xcdb7e6, scale: 1.15 },
   boss: { body: 0x1f1f2a, head: 0xe24b4b, scale: 1.3 },
+  titan: { body: 0xe0b44c, head: 0x7df3ff, scale: 1.65 },
 } as const;
+
+/** An enemy with extra HP (a late wave) is drawn this much bigger per doubling of its HP, so the tough ones can be told apart. */
+export const ENEMY_ELITE_SIZE_PER_DOUBLING = 0.09;
 
 /** Enemy animation and effect timing, in seconds of game time. */
 export const ENEMY_FLASH_SECONDS = 0.1;

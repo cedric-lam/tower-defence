@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { isSlowed, type Enemy } from "../game/game";
-import type { EnemyTypeId } from "../game/enemies";
+import { ENEMY_SPECS, type EnemyTypeId } from "../game/enemies";
 import {
   COLORS,
+  ENEMY_ELITE_SIZE_PER_DOUBLING,
   ENEMY_EMERGE_DISTANCE,
   ENEMY_EMERGE_FROM,
   ENEMY_FLASH_SECONDS,
@@ -20,7 +21,7 @@ import { rigFor, type Rig } from "./enemy-rigs";
 
 /** Instances per part. More enemies than this on screen at once are simply not drawn. */
 const CAPACITY = 1024;
-const TYPES: readonly EnemyTypeId[] = ["infantry", "fast", "heavy", "boss"];
+const TYPES: readonly EnemyTypeId[] = ["infantry", "fast", "heavy", "boss", "titan"];
 const FLASH_LEVEL = 3.2;
 
 interface Batch {
@@ -33,6 +34,8 @@ interface Batch {
 interface EnemyState {
   readonly type: EnemyTypeId;
   readonly offset: number;
+  /** Size factor for enemies with extra HP. 1 for a normal one. */
+  readonly elite: number;
   yaw: number;
   /** Last world position, to work out which way it is walking. */
   x: number;
@@ -46,6 +49,7 @@ interface EnemyState {
 /** A body that has died, or walked into the base, and is on its way out. */
 interface Ghost {
   readonly type: EnemyTypeId;
+  readonly elite: number;
   readonly kind: "fall" | "enter";
   readonly x: number;
   readonly z: number;
@@ -167,10 +171,10 @@ export class EnemyRenderer {
 
   /**
    * @param dt seconds of game time since the last frame (zero when paused, doubled at x2 speed)
-   * @param leaks how many enemies reached the base since the last frame
+   * @param leakedHp how much base HP was lost to enemies reaching it since the last frame
    * @param reset true when the game was reset, so nothing should play a death
    */
-  update(enemies: readonly Enemy[], dt: number, leaks: number, reset: boolean): void {
+  update(enemies: readonly Enemy[], dt: number, leakedHp: number, reset: boolean): void {
     if (reset) {
       this.states.clear();
       this.ghosts.length = 0;
@@ -184,7 +188,7 @@ export class EnemyRenderer {
       this.drawEnemy(enemy, dt);
     }
 
-    this.retire(live, leaks);
+    this.retire(live, leakedHp);
     this.drawGhosts(dt);
     this.finish();
   }
@@ -197,6 +201,7 @@ export class EnemyRenderer {
       state = {
         type: enemy.type,
         offset: (enemy.id * 0.37) % 1, // so a clump does not march in perfect step
+        elite: eliteSize(enemy),
         yaw: 0,
         x: wx,
         z: wz,
@@ -245,33 +250,38 @@ export class EnemyRenderer {
       roll: 0,
       phase: (enemy.distance * batch.rig.strideRate + state.offset) * Math.PI * 2,
       swing: 1,
-      size: ENEMY_EMERGE_FROM + (1 - ENEMY_EMERGE_FROM) * emerge,
+      size: (ENEMY_EMERGE_FROM + (1 - ENEMY_EMERGE_FROM) * emerge) * state.elite,
       r: flashing ? FLASH_LEVEL : tint ? tint.r : 1,
       g: flashing ? FLASH_LEVEL : tint ? tint.g : 1,
       b: flashing ? FLASH_LEVEL : tint ? tint.b : 1,
     });
 
-    this.writeBar(batch, wx, wz, enemy.hp / enemy.maxHp);
+    this.writeBar(batch, wx, wz, enemy.hp / enemy.maxHp, state.elite);
   }
 
   // ---- Leaving the map ----
 
   /** Anything that was on the map last frame and is gone now has either died or reached the base. */
-  private retire(live: Set<number>, leaks: number): void {
+  private retire(live: Set<number>, leakedHp: number): void {
     const gone: [number, EnemyState][] = [];
     for (const entry of this.states) {
       if (!live.has(entry[0])) gone.push(entry);
     }
     if (gone.length === 0) return;
 
-    // The furthest along are the ones that got through. The rest were killed.
+    // The furthest along are the ones that got through. Each took its own cost off the base (the Titan
+    // takes five), so hand out the HP the base lost from the front until it runs out.
     gone.sort((a, b) => b[1].distance - a[1].distance);
-    gone.forEach(([id, state], index) => {
+    let remaining = leakedHp;
+    gone.forEach(([id, state]) => {
       this.states.delete(id);
-      const entered = index < leaks;
+      const cost = ENEMY_SPECS[state.type].baseDamage;
+      const entered = remaining >= cost;
+      if (entered) remaining -= cost;
       if (this.ghosts.length > 60) this.ghosts.shift();
       this.ghosts.push({
         type: state.type,
+        elite: state.elite,
         kind: entered ? "enter" : "fall",
         x: state.x,
         z: state.z,
@@ -282,7 +292,7 @@ export class EnemyRenderer {
       });
       if (!entered) {
         const style = ENEMY_STYLES[state.type];
-        this.effects.dust(state.x, PATH_HEIGHT, state.z, style.body, style.scale);
+        this.effects.dust(state.x, PATH_HEIGHT, state.z, style.body, style.scale * state.elite);
       }
     });
   }
@@ -311,7 +321,7 @@ export class EnemyRenderer {
           roll: ghost.roll * topple,
           phase: ghost.phase,
           swing: 1 - Math.min(1, t * 2),
-          size: fade,
+          size: fade * ghost.elite,
           r: 1 - 0.55 * t,
           g: 1 - 0.55 * t,
           b: 1 - 0.55 * t,
@@ -326,7 +336,7 @@ export class EnemyRenderer {
           roll: 0,
           phase: ghost.phase,
           swing: 1,
-          size: 1 - t,
+          size: (1 - t) * ghost.elite,
           r: 1,
           g: 1,
           b: 1,
@@ -396,13 +406,13 @@ export class EnemyRenderer {
     batch.count = n + 1;
   }
 
-  private writeBar(batch: Batch, wx: number, wz: number, fraction: number): void {
+  private writeBar(batch: Batch, wx: number, wz: number, fraction: number, elite: number): void {
     const n = this.barCount;
     if (n >= CAPACITY) return;
     const f = Math.min(1, Math.max(0, fraction));
-    const width = HP_BAR_WIDTH * batch.scale;
+    const width = HP_BAR_WIDTH * batch.scale * elite;
     const height = HP_BAR_HEIGHT;
-    const top = PATH_HEIGHT + batch.rig.height * batch.scale + 0.14;
+    const top = PATH_HEIGHT + batch.rig.height * batch.scale * elite + 0.14;
 
     // The bar is turned 45 degrees so its long side runs across the screen.
     qYaw.setFromAxisAngle(UP, Math.PI / 4);
@@ -447,6 +457,12 @@ export class EnemyRenderer {
 
 const OK_COLOR = new THREE.Color(COLORS.hpBarFill);
 const LOW_COLOR = new THREE.Color(COLORS.hpBarLow);
+
+/** How much bigger an enemy is drawn for having extra HP: a little more for each doubling. */
+function eliteSize(enemy: Enemy): number {
+  const ratio = enemy.maxHp / ENEMY_SPECS[enemy.type].maxHp;
+  return 1 + ENEMY_ELITE_SIZE_PER_DOUBLING * Math.log2(Math.max(1, ratio));
+}
 
 function turnToward(current: number, wanted: number, maxTurn: number): number {
   const delta = Math.atan2(Math.sin(wanted - current), Math.cos(wanted - current));

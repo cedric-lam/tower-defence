@@ -11,7 +11,7 @@ import type {
   UpgradeFailure,
   UpgradeResult,
 } from "../game/game";
-import { REPAIR_PRICE_STEP } from "../game/config";
+import { BASE_UPGRADED_MAX_HP, BASE_UPGRADE_AFTER_WAVE, REPAIR_PRICE_STEP } from "../game/config";
 import { ENEMY_SPECS } from "../game/enemies";
 import { ENEMY_STYLES } from "../render/config";
 import {
@@ -25,6 +25,12 @@ import {
 } from "../game/towers";
 
 type MessageKind = "ok" | "error" | "info";
+
+/** What the HUD needs from the sound: whether it is muted, and a way to flip that. */
+export interface SoundSwitch {
+  readonly isMuted: boolean;
+  toggleMute(): boolean;
+}
 
 /** How long a message stays on screen, in milliseconds. */
 const MESSAGE_MS = 6000;
@@ -69,6 +75,7 @@ export class Hud {
   private previewKey = "";
   private seenWavesCleared = 0;
   private seenWave = 0;
+  private seenMaxHp = 0;
 
   // Left panel
   private readonly moneyText = div("hud-money");
@@ -102,6 +109,7 @@ export class Hud {
   private readonly undoButton = button("btn-undo", "Undo", "secondary");
   private readonly undoHint = div("undo-hint");
   private readonly rangesButton = button("btn-ranges", "Ranges: off", "secondary");
+  private readonly muteButton = button("btn-mute", "Sound: on", "secondary");
 
   // End banner
   private readonly banner = div("banner");
@@ -111,6 +119,7 @@ export class Hud {
   constructor(
     parent: HTMLElement,
     private readonly game: Game,
+    private readonly sound?: SoundSwitch,
   ) {
     parent.append(this.buildLeftPanel(), this.buildControls(), this.buildBanner());
 
@@ -276,6 +285,10 @@ export class Hud {
       this.showRanges = !this.showRanges;
       this.rangesButton.blur();
     });
+    this.muteButton.addEventListener("click", () => {
+      this.sound?.toggleMute();
+      this.muteButton.blur();
+    });
 
     const spawn = button("btn-spawn", "Spawn enemy (Space)", "secondary");
     spawn.addEventListener("click", () => {
@@ -297,9 +310,11 @@ export class Hud {
     repair.append(this.repairButton);
     const tools = div("", "controls-row");
     tools.append(this.undoButton, this.rangesButton);
+    const soundRow = div("", "controls-row");
+    if (this.sound) soundRow.append(this.muteButton);
     const test = div("", "controls-row");
     test.append(spawn, reset);
-    root.append(top, this.previewBox, speed, repair, tools, this.undoHint, test);
+    root.append(top, this.previewBox, speed, repair, tools, ...(this.sound ? [soundRow] : []), this.undoHint, test);
     return root;
   }
 
@@ -646,7 +661,7 @@ export class Hud {
   private updatePreview(): void {
     const game = this.game;
     const preview = game.nextWavePreview;
-    const key = preview ? JSON.stringify(preview) : game.isOver ? "over" : "last";
+    const key = preview ? `${JSON.stringify(preview)}|${game.baseMaxHp}` : game.isOver ? "over" : "last";
     if (key === this.previewKey) return;
     this.previewKey = key;
 
@@ -656,14 +671,24 @@ export class Hud {
       setText(this.previewTitle, game.isOver ? "" : "The final wave is on its way.");
       return;
     }
-    setText(this.previewTitle, `Next: wave ${preview.wave} · ${preview.total} enemies`);
-    for (const { type, count } of preview.counts) {
+    const label = preview.isFinal ? `Next: FINAL wave ${preview.wave}` : `Next: wave ${preview.wave}`;
+    const upgrade =
+      preview.wave === BASE_UPGRADE_AFTER_WAVE && game.baseMaxHp < BASE_UPGRADED_MAX_HP
+        ? ` · clearing it upgrades the base to ${BASE_UPGRADED_MAX_HP} HP`
+        : "";
+    setText(this.previewTitle, `${label} · ${preview.total} enemies${upgrade}`);
+    for (const { type, count, hpScale } of preview.counts) {
+      const spec = ENEMY_SPECS[type];
       const chip = document.createElement("span");
       chip.className = "preview-chip";
       chip.dataset.type = type;
       const dot = document.createElement("i");
       dot.style.background = `#${ENEMY_STYLES[type].body.toString(16).padStart(6, "0")}`;
-      chip.append(dot, `${count} ${ENEMY_SPECS[type].name.toLowerCase()}`);
+      const notes: string[] = [];
+      if (hpScale !== 1) notes.push(`x${hpScale} HP`);
+      if (spec.baseDamage > 1) notes.push(`costs ${spec.baseDamage} base HP if it gets in`);
+      const text = `${count} ${spec.name.toLowerCase()}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+      chip.append(dot, text);
       this.previewList.appendChild(chip);
     }
   }
@@ -691,6 +716,10 @@ export class Hud {
 
     setText(this.rangesButton, this.showRanges ? "Ranges: on" : "Ranges: off");
     this.rangesButton.classList.toggle("active", this.showRanges);
+    if (this.sound) {
+      setText(this.muteButton, this.sound.isMuted ? "Sound: off" : "Sound: on");
+      this.muteButton.title = "Turn the sound on or off (M)";
+    }
   }
 
   /** The button always shows the price of the next repair, and says why it cannot be used when it cannot. */
@@ -734,7 +763,12 @@ export class Hud {
       );
     } else {
       setText(this.bannerTitle, "DEFEAT");
-      setText(this.bannerText, `The base fell during wave ${game.wave} of ${game.totalWaves}.`);
+      setText(
+        this.bannerText,
+        game.wave === 0
+          ? "The base fell before the first wave."
+          : `The base fell during wave ${game.wave} of ${game.totalWaves}.`,
+      );
     }
   }
 
@@ -745,10 +779,16 @@ export class Hud {
       this.seenWave = game.wave;
       if (game.wave > 0 && game.waveActive) this.showMessage(`Wave ${game.wave} started.`, "info");
     }
+    const upgraded = this.seenMaxHp > 0 && game.baseMaxHp > this.seenMaxHp;
+    this.seenMaxHp = game.baseMaxHp;
     if (game.wavesCleared !== this.seenWavesCleared) {
       this.seenWavesCleared = game.wavesCleared;
       if (game.wavesCleared > 0 && game.status === "playing") {
-        this.showMessage(`Wave ${game.wavesCleared} cleared: +$50 bonus.`, "ok");
+        const bonus = `Wave ${game.wave} cleared: +$50 bonus.`;
+        this.showMessage(
+          upgraded ? `${bonus} The base is upgraded: max HP ${game.baseMaxHp}, now ${game.baseHp} / ${game.baseMaxHp}.` : bonus,
+          "ok",
+        );
       }
     }
   }

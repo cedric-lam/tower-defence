@@ -5,10 +5,12 @@ import { towerStats } from "../game/towers";
 import { Effects } from "./effects";
 import { EnemyRenderer } from "./enemy-renderer";
 import { Fortress } from "./fortress";
+import { Lightning } from "./lightning";
 import { ParticleSystem } from "./particles";
 import { Portal } from "./portal";
 import { ProjectileRenderer, type FireEvent } from "./projectile-renderer";
 import { RangeOverlay } from "./range-overlay";
+import { Terrain } from "./terrain";
 import { TileMarker } from "./tile-marker";
 import { createTowerVisual, type TowerVisual } from "./tower-visuals";
 import {
@@ -26,7 +28,6 @@ import {
   SELECTION_COLOR,
   SHADOW_MAP_SIZE,
   SUN_POSITION,
-  TILE_SIZE,
   TONE_EXPOSURE,
   TOWER_PIP_COLOR,
   TOWER_PIP_RADIUS,
@@ -113,14 +114,18 @@ export class IsoRenderer {
 
   private readonly particles: ParticleSystem;
   private readonly effects: Effects;
+  private terrain!: Terrain;
+  /** The tile under the pointer while a tower is being placed, "col,row", or null. */
+  private hoverTile: string | null = null;
   private readonly fortress: Fortress;
+  private readonly lightning: Lightning;
   private readonly portal: Portal;
   private readonly enemies: EnemyRenderer;
   private readonly projectiles: ProjectileRenderer;
   /** Towers that fired since the last frame, collected while syncing towers. */
   private fires: FireEvent[] = [];
   /** What the game's counters were last frame, to spot kills, leaks, repairs and resets. */
-  private previous = { kills: 0, baseHp: 0, wave: 0, repairs: 0 };
+  private previous = { kills: 0, baseHp: 0, baseMaxHp: 0, wave: 0, repairs: 0 };
   /** The newest enemy seen so far. Enemy numbers only go up, so anything above it just appeared. */
   private newestEnemyId = 0;
 
@@ -150,6 +155,7 @@ export class IsoRenderer {
     this.particles = new ParticleSystem(this.scene);
     this.effects = new Effects(this.scene, this.particles);
     this.fortress = new Fortress(this.effects);
+    this.lightning = new Lightning(this.scene);
     this.portal = new Portal(this.effects);
     this.buildMap();
     this.enemies = new EnemyRenderer(this.scene, this.effects, place);
@@ -198,7 +204,9 @@ export class IsoRenderer {
 
     this.fortress.update(0);
     this.portal.update(0);
-    this.fortress.withEveryDamageShown(() => this.renderer.render(this.scene, this.camera));
+    this.fortress.withEveryDamageShown(() =>
+      this.lightning.withEverythingShown(() => this.renderer.render(this.scene, this.camera)),
+    );
 
     for (const dummy of dummies) this.scene.remove(dummy);
     this.particles.clear();
@@ -215,13 +223,19 @@ export class IsoRenderer {
     // Animation and effects run on game time: they stop when paused and run twice as fast at x2.
     const dt = state.paused ? 0 : realDt * state.speed;
 
-    // The base only gains HP in two ways: a repair (which also counts one more repair) or a reset.
-    // It only loses HP to enemies getting through, or to taking a repair back (which counts one fewer).
+    // The base only gains HP in three ways: a repair (which also counts one more repair), the upgrade after
+    // wave 10 (which raises the maximum) or a reset. It only loses HP to enemies getting through, or to
+    // taking a repair back (which counts one fewer).
     const healed = state.baseHp > this.previous.baseHp;
     const repaired = healed && state.repairsMade > this.previous.repairs;
-    const reset = state.kills < this.previous.kills || state.wave < this.previous.wave || (healed && !repaired);
+    const upgraded = healed && this.previous.baseMaxHp > 0 && state.baseMaxHp > this.previous.baseMaxHp;
+    const reset =
+      state.kills < this.previous.kills ||
+      state.wave < this.previous.wave ||
+      state.baseMaxHp < this.previous.baseMaxHp ||
+      (healed && !repaired && !upgraded);
     const repairTaken = state.repairsMade < this.previous.repairs && state.baseHp < this.previous.baseHp;
-    const leaks = reset || repairTaken ? 0 : Math.max(0, this.previous.baseHp - state.baseHp);
+    const lostHp = reset || repairTaken ? 0 : Math.max(0, this.previous.baseHp - state.baseHp);
     if (reset) {
       this.particles.clear();
       this.effects.clear();
@@ -231,14 +245,20 @@ export class IsoRenderer {
     this.previous = {
       kills: state.kills,
       baseHp: state.baseHp,
+      baseMaxHp: state.baseMaxHp,
       wave: state.wave,
       repairs: state.repairsMade,
     };
 
     // The base shows its damage, reacts to what just happened, and the portal flares for new arrivals.
     this.fortress.setHp(state.baseHp, state.baseMaxHp);
-    if (leaks > 0) this.fortress.hit(leaks);
+    if (lostHp > 0) {
+      this.fortress.hit(lostHp);
+      // A bolt from the sky onto the castle. The Titan (5 HP in one go) brings a bigger one.
+      this.lightning.strike(this.fortress.strikePoint, lostHp >= 5 ? 2 : 1, this.effects);
+    }
     if (repaired) this.fortress.repaired();
+    if (upgraded && !reset) this.fortress.upgraded();
     let arrivals = 0;
     let newest = reset ? 0 : this.newestEnemyId;
     for (const enemy of state.enemies) {
@@ -262,12 +282,19 @@ export class IsoRenderer {
       (col, row) => ({ x: this.worldX(col), z: this.worldZ(row) }),
       RANGE_ALL_HEIGHT,
     );
-    this.enemies.update(state.enemies, dt, leaks, reset);
+    this.enemies.update(state.enemies, dt, lostHp, reset);
     this.projectiles.update(state.projectiles, dt, reset, this.fires);
+    // Grass, flowers and trees give way to a tower, and to the placement highlight so it can be seen.
+    const blocked = new Set(state.towers.map((t) => `${t.col},${t.row}`));
+    if (this.hoverTile) blocked.add(this.hoverTile);
+    this.terrain.setBlocked(blocked);
     this.fortress.update(dt);
     this.portal.update(dt);
     this.effects.update(dt);
     this.particles.update(dt);
+    this.lightning.update(dt);
+    // The flash of the lightning lights the whole picture for an instant.
+    this.renderer.toneMappingExposure = TONE_EXPOSURE + this.lightning.flash * 0.9;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -311,6 +338,7 @@ export class IsoRenderer {
 
   /** Show or hide the placement preview for the tile under the pointer. */
   setHover(hover: HoverState | null): void {
+    this.hoverTile = hover ? `${hover.col},${hover.row}` : null;
     if (!hover) {
       this.hoverMarker.hide();
       return;
@@ -394,27 +422,15 @@ export class IsoRenderer {
   }
 
   private buildMap(): void {
-    const groundGeometry = new THREE.BoxGeometry(TILE_SIZE, GROUND_HEIGHT, TILE_SIZE);
-    const pathGeometry = new THREE.BoxGeometry(TILE_SIZE, PATH_HEIGHT, TILE_SIZE);
-    const groundMaterials = [
-      new THREE.MeshStandardMaterial({ color: COLORS.groundA }),
-      new THREE.MeshStandardMaterial({ color: COLORS.groundB }),
-    ];
-    const pathMaterial = new THREE.MeshStandardMaterial({ color: COLORS.path });
-
-    for (let row = 0; row < this.grid.rows; row++) {
-      for (let col = 0; col < this.grid.cols; col++) {
-        const isPath = this.grid.tileAt(col, row) === "path";
-        const mesh = isPath
-          ? new THREE.Mesh(pathGeometry, pathMaterial)
-          : new THREE.Mesh(groundGeometry, groundMaterials[(col + row) % 2]);
-        const height = isPath ? PATH_HEIGHT : GROUND_HEIGHT;
-        mesh.position.set(this.worldX(col), height / 2, this.worldZ(row));
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.tagTile(mesh, col, row);
-        this.pickRoot.add(mesh);
-      }
+    // The ground and the road are a few merged meshes. The pointer hits one invisible box per tile.
+    this.terrain = new Terrain(
+      this.grid,
+      (col) => this.worldX(col),
+      (row) => this.worldZ(row),
+    );
+    this.scene.add(this.terrain.root);
+    for (const proxy of this.terrain.pickProxies((object, col, row) => this.tagTile(object, col, row))) {
+      this.pickRoot.add(proxy);
     }
 
     this.buildPortal();

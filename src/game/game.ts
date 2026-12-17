@@ -1,6 +1,7 @@
 import {
-  BASE_DAMAGE_PER_ENEMY,
   BASE_MAX_HP,
+  BASE_UPGRADE_AFTER_WAVE,
+  BASE_UPGRADED_MAX_HP,
   GRID_COLS,
   GRID_ROWS,
   MAX_STEP,
@@ -135,6 +136,8 @@ export type RepairResult =
 export interface WavePreview {
   /** The wave number the Start wave button will launch. */
   readonly wave: number;
+  /** True when this is the last wave, the one that wins the game if the base survives it. */
+  readonly isFinal: boolean;
   readonly total: number;
   readonly counts: readonly EnemyCount[];
 }
@@ -206,7 +209,8 @@ function distanceBetween(a: GridPoint, b: GridPoint): number {
 export class Game {
   readonly path = new Path(PATH_WAYPOINTS, GRID_COLS, GRID_ROWS);
   readonly grid = new Grid(GRID_COLS, GRID_ROWS, this.path);
-  readonly baseMaxHp = BASE_MAX_HP;
+  /** The most HP the base can have now. It is 10 until wave 10 is cleared, then 20. */
+  baseMaxHp = BASE_MAX_HP;
   readonly totalWaves = WAVES.length;
 
   baseHp = BASE_MAX_HP;
@@ -267,7 +271,7 @@ export class Game {
   get nextWavePreview(): WavePreview | null {
     if (this.isOver || this.wave >= this.totalWaves) return null;
     const summary = summarizeWave(WAVES[this.wave]);
-    return { wave: this.wave + 1, total: summary.total, counts: summary.counts };
+    return { wave: this.wave + 1, isFinal: this.wave + 1 === this.totalWaves, total: summary.total, counts: summary.counts };
   }
 
   /** Start the next wave. Returns false when a wave is running or the game is over. */
@@ -606,6 +610,7 @@ export class Game {
   }
 
   reset(): void {
+    this.baseMaxHp = BASE_MAX_HP;
     this.baseHp = BASE_MAX_HP;
     this.money = STARTING_MONEY;
     this.kills = 0;
@@ -642,7 +647,7 @@ export class Game {
       const event = this.spawnQueue.shift() as SpawnEvent;
       // Start the enemy where it would be had it spawned at its exact time inside this slice.
       const head = (this.waveTime - event.time) * ENEMY_SPECS[event.type].speed;
-      this.addEnemy(event.type, head);
+      this.addEnemy(event.type, head, event.hpScale);
     }
   }
 
@@ -653,20 +658,33 @@ export class Game {
     this.waveActive = false;
     this.wavesCleared += 1;
     this.money += WAVE_CLEAR_BONUS;
+    if (this.wave === BASE_UPGRADE_AFTER_WAVE) this.upgradeBase();
     if (this.wave >= this.totalWaves) this.won = true;
+  }
+
+  /**
+   * Wave 10 was cleared with the base standing: the base gets a bigger wall. Its maximum HP goes up and
+   * its current HP goes up by the same amount, so 7 / 10 becomes 17 / 20.
+   */
+  private upgradeBase(): void {
+    const gain = BASE_UPGRADED_MAX_HP - this.baseMaxHp;
+    if (gain <= 0) return;
+    this.baseMaxHp = BASE_UPGRADED_MAX_HP;
+    this.baseHp = Math.min(this.baseMaxHp, this.baseHp + gain);
   }
 
   // ---- Enemies ----
 
-  private addEnemy(type: EnemyTypeId, distance: number): void {
+  private addEnemy(type: EnemyTypeId, distance: number, hpScale = 1): void {
     const spec = ENEMY_SPECS[type];
+    const maxHp = Math.round(spec.maxHp * hpScale);
     this.enemies.push({
       id: this.nextEnemyId++,
       type,
       distance,
       position: this.path.positionAt(distance),
-      hp: spec.maxHp,
-      maxHp: spec.maxHp,
+      hp: maxHp,
+      maxHp,
       slowRemaining: 0,
       slowMultiplier: 1,
     });
@@ -679,7 +697,7 @@ export class Game {
       enemy.distance += speed * dt;
       enemy.slowRemaining = Math.max(0, enemy.slowRemaining - dt);
       if (enemy.distance >= this.path.length) {
-        this.damageBase(BASE_DAMAGE_PER_ENEMY);
+        this.damageBase(ENEMY_SPECS[enemy.type].baseDamage);
       } else {
         enemy.position = this.path.positionAt(enemy.distance);
         survivors.push(enemy);

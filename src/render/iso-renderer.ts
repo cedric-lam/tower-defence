@@ -5,6 +5,7 @@ import { towerStats } from "../game/towers";
 import { Effects } from "./effects";
 import { EnemyRenderer } from "./enemy-renderer";
 import { Fortress } from "./fortress";
+import { Lightning } from "./lightning";
 import { ParticleSystem } from "./particles";
 import { Portal } from "./portal";
 import { ProjectileRenderer, type FireEvent } from "./projectile-renderer";
@@ -117,6 +118,7 @@ export class IsoRenderer {
   /** The tile under the pointer while a tower is being placed, "col,row", or null. */
   private hoverTile: string | null = null;
   private readonly fortress: Fortress;
+  private readonly lightning: Lightning;
   private readonly portal: Portal;
   private readonly enemies: EnemyRenderer;
   private readonly projectiles: ProjectileRenderer;
@@ -153,6 +155,7 @@ export class IsoRenderer {
     this.particles = new ParticleSystem(this.scene);
     this.effects = new Effects(this.scene, this.particles);
     this.fortress = new Fortress(this.effects);
+    this.lightning = new Lightning(this.scene);
     this.portal = new Portal(this.effects);
     this.buildMap();
     this.enemies = new EnemyRenderer(this.scene, this.effects, place);
@@ -201,7 +204,9 @@ export class IsoRenderer {
 
     this.fortress.update(0);
     this.portal.update(0);
-    this.fortress.withEveryDamageShown(() => this.renderer.render(this.scene, this.camera));
+    this.fortress.withEveryDamageShown(() =>
+      this.lightning.withEverythingShown(() => this.renderer.render(this.scene, this.camera)),
+    );
 
     for (const dummy of dummies) this.scene.remove(dummy);
     this.particles.clear();
@@ -247,7 +252,11 @@ export class IsoRenderer {
 
     // The base shows its damage, reacts to what just happened, and the portal flares for new arrivals.
     this.fortress.setHp(state.baseHp, state.baseMaxHp);
-    if (lostHp > 0) this.fortress.hit(lostHp);
+    if (lostHp > 0) {
+      this.fortress.hit(lostHp);
+      // A bolt from the sky onto the castle. The Titan (5 HP in one go) brings a bigger one.
+      this.lightning.strike(this.fortress.strikePoint, lostHp >= 5 ? 2 : 1, this.effects);
+    }
     if (repaired) this.fortress.repaired();
     if (upgraded && !reset) this.fortress.upgraded();
     let arrivals = 0;
@@ -283,6 +292,9 @@ export class IsoRenderer {
     this.portal.update(dt);
     this.effects.update(dt);
     this.particles.update(dt);
+    this.lightning.update(dt);
+    // The flash of the lightning lights the whole picture for an instant.
+    this.renderer.toneMappingExposure = TONE_EXPOSURE + this.lightning.flash * 0.9;
     this.renderer.render(this.scene, this.camera);
   }
 

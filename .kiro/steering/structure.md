@@ -3,7 +3,7 @@
 ```
 index.html
 src/
-  main.ts          Wiring only: creates Game, Renderer, Hud, BoardInput, runs the frame loop
+  main.ts          Wiring only: creates Game, Renderer, Hud, BoardInput, audio, runs the frame loop
   game/            Pure game logic. No DOM, no Three.js.
     config.ts      Grid size, base HP, money, wave bonus, time slice, path waypoints
     enemies.ts     Enemy types: HP, speed, bounty
@@ -24,7 +24,10 @@ src/
     projectile-renderer.ts Arrow bolts, ice shards and cannon shells with trails; impact effects
     particles.ts   Two instanced particle layers (solid and glow) with fixed capacity
     effects.ts     Muzzle flash, smoke, explosion, frost burst, sparks, dust, shock rings
+    fortress-parts.ts Layer class, damage schedule constants and shared shapes for the castle
     fortress-model.ts The base fortress geometry as layers, each drawn from one damage step to another (walls collapse, roofs slump and burn, down to a ruin)
+    fortress-grand.ts What the base upgrade adds: gold roofs, extra towers, taller keep, banners, braziers (own damage steps)
+    lightning.ts   The bolt that strikes the castle when an enemy gets through, and its screen flash
     fortress.ts    The base: damage by HP, hit shake and flash, repair glow, flag, torches, smoke and fire
     portal.ts      The spawn portal: stone gate, swirling void, summoning circle, mist, flare when an enemy appears
     terrain.ts     The ground and the road as merged meshes (grass patches, paving stones, direction arrows), and one invisible box per tile for picking
@@ -32,7 +35,12 @@ src/
     terrain-noise.ts Repeatable per-tile random numbers
     tile-marker.ts   Highlighted tile with a range ring (hover and selection)
     range-overlay.ts Every tower's range at once (the Ranges toggle)
-  dev-tools.ts     Dev server only: td.jump(wave), td.hp(n), td.help() for checking by hand. Not in the production build.
+  audio/           WebAudio sound, no files. Reads game state, never changes it.
+    config.ts      Sound names, groups, volumes, voice limits, director tunables
+    recipes.ts     Each sound built from oscillators and noise
+    engine.ts      Audio context, buses, mute, voice caps and throttles, offline measuring
+    director.ts    Infers sounds from game state by diffing each frame (same idea as the renderer's effects)
+  dev-tools.ts     Dev server only: td.jump(wave), td.hp(n), td.leak(), td.weak(), td.entrance(), td.sound(), td.measureSound() and more, see td.help(). Not in the production build.
   ui/
     hud.ts         DOM overlay: money, HP, wave, damage dealt, tower buttons and panel, controls (including Undo and Ranges), end banner
     board-input.ts Pointer input on the map: hover preview, click to place, click a tower to select it
@@ -47,7 +55,7 @@ tests/
 ## Hard rules
 
 1. **Logic and rendering stay separate.** Files in `src/game/` must not import `three`, touch `document` or `window`, or call `requestAnimationFrame`. Check with: `grep -rE "three|document|window" src/game` (expect no matches).
-2. **One-way data flow.** `main.ts` calls `game.update(dt)`, then passes the game state to the renderer and HUD. Renderer and HUD only read state. User input changes the game only through public `Game` methods (`startWave()`, `spawnEnemy()`, `placeTower()`, `upgradeTower()`, `moveTower()`, `sellTower()`, `repairBase()`, `undo()`, `setPaused()`, `setSpeed()`, `reset()`).
+2. **One-way data flow.** `main.ts` calls `game.update(dt)`, then passes the game state to the renderer and HUD. Renderer, HUD and audio only read state. User input changes the game only through public `Game` methods (`startWave()`, `spawnEnemy()`, `placeTower()`, `upgradeTower()`, `moveTower()`, `sellTower()`, `repairBase()`, `undo()`, `setPaused()`, `setSpeed()`, `reset()`).
 3. **Logic coordinates are grid units.** Convert grid to world coordinates in exactly one place, in the renderer. Picking converts back in the same place.
 4. **The game is driven by `dt` only.** Logic never reads the clock and never uses `Math.random`, so a script can step it deterministically.
 5. **Keep the path in one place.** Waypoints live in `src/game/config.ts`. Tiles, enemy movement and rendering all derive from them.

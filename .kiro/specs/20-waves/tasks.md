@@ -12,4 +12,9 @@
 - [x] Base upgrade after wave 10: max HP 20, +10 HP, repair cap, HUD, damage steps scaled to the maximum, `td.hp` and `td.jump` across both maximums, balance re-run, tests
 - [x] Retune waves 16 to 19 for the 20 HP base (random search, tests updated)
 - [x] Terrain: varied grass, paved road with direction arrows, edge stones, instanced details that clear under towers and the pointer, 80 tile meshes merged
+- [x] Grand upgraded castle (gold, extra towers, taller keep, banners, brighter torches) that grows out of the ground, with its own damage steps
+- [x] Bigger differences between damage steps (front-loaded so HP 7 of 10 is obviously battered), smoke and soot from step 1
+- [x] Lightning strike on every leak, bigger for the Titan, limited so repeated leaks do not strobe
+- [x] Synthesized sound (`src/audio/`): engine with voice caps, throttles, compressor, mute, autoplay-safe start; director that infers sounds from game state; Titan hush from the wave schedule
+- [x] HUD Sound button and M key, dev helpers `td.leak`, `td.weak`, `td.entrance`, `td.sound`, `td.sounds`, `td.measureSound`, `td.audioStats`
 - [ ] User verifies in a real browser, then merges

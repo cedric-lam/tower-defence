@@ -65,6 +65,12 @@ export const BASE_COLORS = {
   roof: 0x2f5fb0,
   roofDark: 0x234a8e,
   gold: 0xe0b44c,
+  goldBright: 0xf7cd45,
+  goldDeep: 0xc9921c,
+  roofGold: 0xeab52a,
+  roofGoldDark: 0xb5801a,
+  clothGold: 0xe3a92a,
+  clothRoyal: 0x2a3f9a,
   cloth: 0x2f5fb0,
   crack: 0x2a2c32,
   scorch: 0x3b3533,
@@ -80,13 +86,16 @@ export const BASE_HIT_SECONDS = 0.5;
 export const BASE_HIT_SHAKE = 0.03;
 export const BASE_HIT_FLASH = 0.6;
 /** The stones darken with soot as damage grows. This is the colour multiplier at the last step (1 at none). */
-export const BASE_SOOT_MIN = 0.58;
+export const BASE_SOOT_MIN = 0.5;
 /** From this damage step the stones glow faintly from the fires inside. */
 export const BASE_EMBER_FROM = 6;
+/** The upgraded castle: how long its new parts take to rise, and how much brighter its torches are. */
+export const GRAND_GROW_SECONDS = 1.1;
+export const GRAND_TORCH_SCALE = 1.5;
 /** A repair: how long the base glows. */
 export const BASE_REPAIR_SECONDS = 0.8;
 /** Smoke starts at this many damage steps, and gets thicker with each one after it. */
-export const BASE_SMOKE_FROM = 2;
+export const BASE_SMOKE_FROM = 1;
 
 /** The spawn portal. */
 export const PORTAL_COLORS = {

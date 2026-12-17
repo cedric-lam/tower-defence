@@ -1,4 +1,6 @@
 import { createDevTools } from "./dev-tools";
+import { AudioDirector } from "./audio/director";
+import { AudioEngine } from "./audio/engine";
 import { Game } from "./game/game";
 import { IsoRenderer } from "./render/iso-renderer";
 import { BoardInput } from "./ui/board-input";
@@ -12,12 +14,14 @@ if (!container) throw new Error("Missing #app element");
 
 const game = new Game();
 const renderer = new IsoRenderer(container, game.grid);
-const hud = new Hud(document.body, game);
+const audio = new AudioEngine();
+const director = new AudioDirector(game, audio);
+const hud = new Hud(document.body, game, audio);
 const input = new BoardInput(container, renderer, game, hud);
 
 if (import.meta.env.DEV) {
   // Handle for manual checks from the browser console.
-  (window as unknown as { td: unknown }).td = { game, renderer, ...createDevTools(game) };
+  (window as unknown as { td: unknown }).td = { game, renderer, ...createDevTools(game, audio) };
 }
 
 let last = performance.now();
@@ -28,6 +32,7 @@ function frame(now: number): void {
   input.update();
   renderer.setShowAllRanges(hud.showAllRanges);
   renderer.render(game);
+  director.update(dt);
   hud.update();
   requestAnimationFrame(frame);
 }

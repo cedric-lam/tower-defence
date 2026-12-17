@@ -152,6 +152,49 @@ export class Effects {
     }
   }
 
+  /** Lightning hitting the castle: a white flash, flying sparks, a ring of light and a puff of smoke. `power` 2 is the Titan's. */
+  strikeBurst(x: number, y: number, z: number, power: number): void {
+    const p = this.particles;
+    p.emit({ x, y, z, life: 0.16, size0: 0.25 * power, size1: 0.8 * power, color: 0xdbe8ff });
+    p.emit({ x, y, z, life: 0.28, size0: 0.12 * power, size1: 0.45 * power, color: 0x7aa6ff });
+    for (let i = 0; i < 18 * power; i++) {
+      const a = rand(0, Math.PI * 2);
+      const speed = rand(1.2, 3.2) * (0.8 + 0.3 * power);
+      p.emit({
+        x,
+        y,
+        z,
+        vx: Math.cos(a) * speed,
+        vy: rand(0.6, 2.8),
+        vz: Math.sin(a) * speed,
+        life: rand(0.25, 0.6),
+        size0: rand(0.025, 0.05),
+        size1: 0.008,
+        color: i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xfff0a0 : 0x9fc4ff,
+        gravity: 5,
+        drag: 0.8,
+      });
+    }
+    for (let i = 0; i < 4 * power; i++) {
+      const a = rand(0, Math.PI * 2);
+      p.emit({
+        layer: "solid",
+        x,
+        y: y - 0.1,
+        z,
+        vx: Math.cos(a) * rand(0.2, 0.6),
+        vy: rand(0.4, 1),
+        vz: Math.sin(a) * rand(0.2, 0.6),
+        life: rand(0.8, 1.3),
+        size0: 0.07,
+        size1: rand(0.2, 0.32),
+        color: 0x55565c,
+        drag: 1.3,
+      });
+    }
+    this.rings.spawn(x, y - 0.5, z, 0.9 * power, 0xa9c8ff, 0.4);
+  }
+
   /** Cannon shot leaving the barrel: a bright burst, hot sparks and a few puffs of smoke. */
   muzzleBlast(x: number, y: number, z: number, dirX: number, dirZ: number): void {
     const p = this.particles;

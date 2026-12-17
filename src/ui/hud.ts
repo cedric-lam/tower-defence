@@ -26,6 +26,12 @@ import {
 
 type MessageKind = "ok" | "error" | "info";
 
+/** What the HUD needs from the sound: whether it is muted, and a way to flip that. */
+export interface SoundSwitch {
+  readonly isMuted: boolean;
+  toggleMute(): boolean;
+}
+
 /** How long a message stays on screen, in milliseconds. */
 const MESSAGE_MS = 6000;
 
@@ -103,6 +109,7 @@ export class Hud {
   private readonly undoButton = button("btn-undo", "Undo", "secondary");
   private readonly undoHint = div("undo-hint");
   private readonly rangesButton = button("btn-ranges", "Ranges: off", "secondary");
+  private readonly muteButton = button("btn-mute", "Sound: on", "secondary");
 
   // End banner
   private readonly banner = div("banner");
@@ -112,6 +119,7 @@ export class Hud {
   constructor(
     parent: HTMLElement,
     private readonly game: Game,
+    private readonly sound?: SoundSwitch,
   ) {
     parent.append(this.buildLeftPanel(), this.buildControls(), this.buildBanner());
 
@@ -277,6 +285,10 @@ export class Hud {
       this.showRanges = !this.showRanges;
       this.rangesButton.blur();
     });
+    this.muteButton.addEventListener("click", () => {
+      this.sound?.toggleMute();
+      this.muteButton.blur();
+    });
 
     const spawn = button("btn-spawn", "Spawn enemy (Space)", "secondary");
     spawn.addEventListener("click", () => {
@@ -298,9 +310,11 @@ export class Hud {
     repair.append(this.repairButton);
     const tools = div("", "controls-row");
     tools.append(this.undoButton, this.rangesButton);
+    const soundRow = div("", "controls-row");
+    if (this.sound) soundRow.append(this.muteButton);
     const test = div("", "controls-row");
     test.append(spawn, reset);
-    root.append(top, this.previewBox, speed, repair, tools, this.undoHint, test);
+    root.append(top, this.previewBox, speed, repair, tools, ...(this.sound ? [soundRow] : []), this.undoHint, test);
     return root;
   }
 
@@ -702,6 +716,10 @@ export class Hud {
 
     setText(this.rangesButton, this.showRanges ? "Ranges: on" : "Ranges: off");
     this.rangesButton.classList.toggle("active", this.showRanges);
+    if (this.sound) {
+      setText(this.muteButton, this.sound.isMuted ? "Sound: off" : "Sound: on");
+      this.muteButton.title = "Turn the sound on or off (M)";
+    }
   }
 
   /** The button always shows the price of the next repair, and says why it cannot be used when it cannot. */

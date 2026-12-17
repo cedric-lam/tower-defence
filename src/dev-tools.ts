@@ -1,4 +1,7 @@
+import type { AudioEngine, SoundMeasure } from "./audio/engine";
+import { HUSH_SECONDS, SOUND_NAMES, type SoundName } from "./audio/config";
 import { BASE_UPGRADED_MAX_HP, BASE_UPGRADE_AFTER_WAVE } from "./game/config";
+import { ENEMY_SPECS, type EnemyTypeId } from "./game/enemies";
 import type { Game } from "./game/game";
 import type { TowerTypeId } from "./game/towers";
 
@@ -33,10 +36,25 @@ export interface DevTools {
    * wave 10 is cleared, 20 after. Without a value it only reports.
    */
   hp(value?: number): string;
+  /** Let an enemy through to the base on the next frame: the lightning, the alarm and the thunder. `"titan"` costs 5 HP and gets the big bolt. */
+  leak(type?: EnemyTypeId): string;
+  /** Put an enemy on the map with only 20% of its HP left. For the breathing and angry roars of a boss. */
+  weak(type?: EnemyTypeId): string;
+  /** Play one sound now. Without a name it lists them. Needs a click on the page first (browsers block audio before that). */
+  sound(name?: SoundName, rate?: number): string;
+  /** Every sound by name. */
+  sounds(): readonly SoundName[];
+  /** The boss or the Titan walks in. The Titan is announced by the hush first, as in wave 20. */
+  entrance(type?: "boss" | "titan"): string;
+  /** What the sound engine is doing: playing, dropped, muted, how many at once. */
+  audioStats(): string;
+  /** Render a sound offline and report its length, peak and loudness. Without a name it does all of them. */
+  measureSound(name?: SoundName): Promise<SoundMeasure | SoundMeasure[] | string>;
   help(): string;
 }
 
-export function createDevTools(game: Game): DevTools {
+export function createDevTools(game: Game, audio?: AudioEngine): DevTools {
+  const noAudio = "No sound engine here.";
   return {
     jump(wave: number): string {
       const n = Math.max(1, Math.min(game.totalWaves, Math.round(wave)));
@@ -60,12 +78,61 @@ export function createDevTools(game: Game): DevTools {
       if (value !== undefined) game.baseHp = Math.max(0, Math.min(game.baseMaxHp, Math.round(value)));
       return `Base HP is ${game.baseHp} / ${game.baseMaxHp}.`;
     },
+    leak(type: EnemyTypeId = "infantry"): string {
+      game.spawnEnemy(type);
+      const enemy = game.enemies[game.enemies.length - 1];
+      if (!enemy || enemy.type !== type) return "The game is over. Reset first.";
+      enemy.distance = Math.max(0, game.path.length - 0.04);
+      return `A ${type} is about to reach the base (costs ${ENEMY_SPECS[type].baseDamage} HP).`;
+    },
+    weak(type: EnemyTypeId = "boss"): string {
+      game.spawnEnemy(type);
+      const enemy = game.enemies[game.enemies.length - 1];
+      if (!enemy || enemy.type !== type) return "The game is over. Reset first.";
+      enemy.hp = Math.max(1, Math.round(enemy.maxHp * 0.2));
+      return `A ${type} with ${enemy.hp} / ${enemy.maxHp} HP walks in.`;
+    },
+    sound(name?: SoundName, rate = 1): string {
+      if (!audio) return noAudio;
+      if (!name) return `Sounds: ${SOUND_NAMES.join(", ")}`;
+      if (!SOUND_NAMES.includes(name)) return `Unknown sound "${name}". Try td.sounds().`;
+      audio.unlock();
+      if (!audio.ready) return "The audio context is not running yet. Click anywhere on the page, then try again.";
+      audio.play(name, { force: true, rate });
+      return audio.isMuted ? `Played ${name}, but the sound is muted. Turn Sound on (or press M).` : `Played ${name}.`;
+    },
+    sounds(): readonly SoundName[] {
+      return SOUND_NAMES;
+    },
+    entrance(type: "boss" | "titan" = "boss"): string {
+      if (type === "boss") {
+        game.spawnEnemy("boss");
+        return "The boss walks in.";
+      }
+      audio?.hushFor(HUSH_SECONDS);
+      setTimeout(() => game.spawnEnemy("titan"), HUSH_SECONDS * 1000);
+      return `Hush for ${HUSH_SECONDS} s, then the Titan walks in.`;
+    },
+    audioStats(): string {
+      return audio ? JSON.stringify(audio.stats(), null, 2) : noAudio;
+    },
+    async measureSound(name?: SoundName): Promise<SoundMeasure | SoundMeasure[] | string> {
+      if (!audio) return noAudio;
+      if (name) return audio.measure(name);
+      const all: SoundMeasure[] = [];
+      for (const each of SOUND_NAMES) all.push(await audio.measure(each));
+      return all;
+    },
     help(): string {
       return [
         "td.jump(10)  get ready for wave 10 (the boss) with the wave 10 defence",
         "td.jump(20)  get ready for wave 20 (the Titan) with the full 30-tower defence",
         "td.hp(0)     destroy the base; td.hp(1) .. td.hp(10) show the damage states (up to 20 once wave 10 is cleared)",
         "td.hp()      report the base HP and its current maximum",
+        "td.leak()        let an enemy through to the base (lightning, alarm, thunder); td.leak(\"titan\") for the big strike",
+        "td.entrance(\"boss\") or td.entrance(\"titan\")  the roars (the Titan comes after a short hush)",
+        "td.weak(\"boss\") or td.weak(\"titan\")  a boss with 20% HP: laboured breathing and angry roars",
+        "td.sounds() lists every sound; td.sound(\"cannon\") plays one; td.measureSound() checks them offline; td.audioStats()",
         "td.game      the game state, td.renderer the view",
       ].join("\n");
     },

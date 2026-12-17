@@ -116,11 +116,40 @@ no repairs: WON with 8 HP, $1379 left; with repairs: WON with 13 HP, $1179 left
 
 ## Castle
 
-`fortress-model.ts` builds the castle as layers. A layer is drawn from damage step `from` up to step `until`. Walls are made of segments that collapse at their own step. Towers lose a roof, then a top, then become stumps. The keep roof burns, caves in, and the top of the keep falls. All of this is data, so HP going up simply runs the layers backwards: a repair removes the newest damage first. Soot darkens the stones by step, and from step 6 the stones glow faintly.
+The castle is built as layers in three files. `fortress-parts.ts` has the layer class, the schedule constants and the shared shapes. `fortress-model.ts` has the normal castle and its marks. `fortress-grand.ts` has everything the upgrade adds.
 
-The step comes from the fraction of HP left, so the castle is whole at full HP and a ruin at 0 whether the maximum is 10 or 20. With 20 each two HP is one step, and repairing runs the same layers backwards.
+A layer is drawn from damage step `from` up to step `until`. Walls are made of segments that collapse at their own step. Towers lose a roof, then a top, then become stumps. The keep roof burns, caves in, and the top of the keep falls. All of this is data, so HP going up simply runs the layers backwards: a repair removes the newest damage first. The list of what appears at each step is the comment above `buildFortressModel`, and it is also in requirements.md.
+
+The step comes from the fraction of HP left (`baseDamageStep`), so the castle is whole at full HP and a ruin at 0 whether the maximum is 10 or 20. With 20 each two HP is one step.
+
+The schedule is front-loaded on purpose: by step 3 (HP 7 of 10, or 14 of 20) two roofs have slumped or burned, two wall sections are down, there are cracks, soot (stones at about 80% brightness) and smoke from step 1. Soot goes from full to half brightness by `1 - (1 - 0.5) * (step / 10) ^ 0.75`.
+
+### The upgraded castle
+
+Each layer also has a tier: "any", "base" or "grand". The blue roofs and the plain keep roof are "base" and are hidden once the maximum HP is above 10. The "grand" layers add: a stepped plinth under the walls, a second skin on the walls with gold coping (gold until step 6, stone after), gold corner-tower roofs and bands, three extra towers (east, south, north, which collapse at steps 5, 6 and 7), a second storey and a tall gold roof for the keep (both fall at step 6), three gold braziers and two big gold banners on the faces the camera sees. Gold is its own material (`metalness` 0.55) that dims with the step and loses its shine by step 6. Torches are 1.5 times bigger and brighter. The flag is bigger and hangs from the taller keep.
+
+When the upgrade fires, the grand group scales up from the ground over 1.1 s with an overshoot (the golden burst still plays at that moment). If the game is already upgraded when the castle is first set (a dev jump or a reset into a saved state), it is shown fully grown.
 
 The camera looks from the south-east, so the south and east walls are the ones you see falling and the gate in the west wall is seen from the courtyard.
+
+## Lightning
+
+`lightning.ts` draws a bolt as a chain of thin boxes, a white core with a blue additive glow, with two or three forks. There are 28 pieces made once, so nothing is allocated during play. `IsoRenderer` starts a strike when the base HP goes down (the same diffing as every other effect), with power 2 when 5 or more HP were lost. The bolt flickers: flash, dark gap, flash, fade (a third flash for the Titan), and lasts 0.36 s or 0.62 s.
+
+The screen flash is a short boost of the tone-mapping exposure, not a DOM overlay and not a light, so no shaders are rebuilt. Two limits stop strobing: a new strike can't start less than 0.7 s after the last one (unless it is bigger than the one on screen), and a flash less than 1.3 s after the last flash is only 30% as strong. The strike also bursts sparks, a ring and smoke at the castle (`Effects.strikeBurst`) and flashes the castle white for 0.16 s on top of the existing shake and red flash. Effect time stops while paused, as for the other effects.
+
+## Sound
+
+Everything is in `src/audio/` and uses only WebAudio. There are no files.
+
+- `config.ts` has the list of sounds, which group and bus each belongs to, its volume and its minimum gap, the voice limits and the director's tunables.
+- `recipes.ts` builds each sound from oscillators and filtered noise (the noise is made once from a fixed seed). A recipe only needs a `BaseAudioContext`, so the same code plays live and renders offline.
+- `engine.ts` owns the audio context, the buses and the limits. The path is sound, then the world bus (silenced when the game is paused), the hush bus (ducks before the Titan), the master (0.45, mute), a compressor, and the speakers. UI sounds (coins, chimes, stingers) join after the world and hush buses. The context is created on the first pointer or key press, because browsers refuse it before that. `play` returns false and counts the drop when the sound is locked, muted, throttled (its own minimum gap) or over a cap (per group and 16 in all).
+- `director.ts` is the only part that knows the game. Like the renderer's effects it infers everything from public state each frame: a tower's `cooldown` jumping up is a shot, a cannon projectile disappearing is an explosion, an enemy's `hp` dropping is a hit (a cry with some chance, and the sound's own gap limits it), a kill count increase with an enemy gone is a death, a new boss or Titan id is its entrance, `baseHp` dropping is a leak, `repairsMade` rising with the HP is a repair, `wavesCleared` rising is a jingle (a fanfare when the maximum HP rose with it), and the status changing to won or lost is a stinger. A change in the tower list is one coin sound however many towers changed.
+- Walking, breathing and roars are one-shots on timers counted in game time (real time times the speed, zero while paused), so nothing loops, pausing stops them and x2 speeds them up. Pausing also fades the world bus so tails stop.
+- The hush before the Titan: the director knows the wave number and, from `spawnSchedule`, when the Titan spawns. It counts game time since the wave started and ducks the world bus to 18% for the 1.3 s before that time. When the Titan appears the hush is lifted and the roar and horn start.
+
+The Hud only needs `isMuted` and `toggleMute()` (the `SoundSwitch` interface). The engine saves the mute in `localStorage`.
 
 ## Terrain
 
@@ -146,5 +175,7 @@ Software GL, so absolute fps means nothing. Draw calls and triangles come from `
 | Shader programs | 20 | 20 |
 
 The 80 tile meshes (160 draws with the shadow pass) became a handful, so there are 146 to 150 fewer draw calls. The triangle count is higher by about 30k, mostly the patches, the pavers and the details. I have not measured on a real GPU.
+
+After the castle, lightning and sound work (software GL, same scenes): the empty board is 72 draw calls (68 before), the wave 20 scene with the grand castle, 28 enemies and the Titan is 669 (657 before), and JS per frame in that scene is about 3.1 ms (2.95 before). The grand castle is built once from merged layers, and the bolt reuses 28 pre-made pieces. The triangle count of the two scenes is not comparable with the table, because the enemy mix differed. The audio director does a few map lookups per frame and no allocation per sound beyond the nodes of each sound.
 
 With the castle burning (4 HP) there are about 45 more draw calls, and with it destroyed the numbers are about the same as pristine.
